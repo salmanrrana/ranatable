@@ -6,17 +6,30 @@
   --accent: #9d7bff;
 }
 
-* { margin: 0; padding: 0; box-sizing: border-box; }
-[hidden] { display: none !important; }
-::selection { background: var(--accent); color: var(--bg); }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 5px; }
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+::selection {
+  background: var(--accent);
+  color: var(--bg);
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
+}
 
-html, body {
+html,
+body {
   height: 100%;
   overflow: hidden;
   background: var(--bg);
   color: var(--ink);
-  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
 }
 
 #video {
@@ -26,8 +39,8 @@ html, body {
   height: 100vh;
   height: 100dvh; /* tablets: exclude browser chrome so nothing hangs off-screen */
   object-fit: cover;
-  transform: scaleX(-1);          /* mirror so it feels like a mirror */
-  opacity: 0.8;                    /* keep your hands clearly visible while playing */
+  transform: scaleX(-1); /* mirror so it feels like a mirror */
+  opacity: 0.8; /* keep your hands clearly visible while playing */
 }
 
 #stage {
@@ -43,12 +56,19 @@ html, body {
   inset: 0;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at 50% 40%, rgba(30, 20, 70, 0.92), rgba(5, 5, 16, 0.985));
+  background: radial-gradient(
+    ellipse at 50% 40%,
+    rgba(30, 20, 70, 0.92),
+    rgba(5, 5, 16, 0.985)
+  );
   z-index: 10;
   overflow-y: auto;
   transition: opacity 1.6s ease;
 }
-#overlay.gone { opacity: 0; pointer-events: none; }
+#overlay.gone {
+  opacity: 0;
+  pointer-events: none;
+}
 
 .overlay-inner {
   margin: auto;
@@ -64,7 +84,9 @@ h1 {
   /* letter-spacing leaves a trailing gap after the last glyph, off-centering
      the text by half a space — compensate by exactly that half */
   margin-left: 0.16em;
-  text-shadow: 0 0 30px rgba(157, 123, 255, 0.8), 0 0 90px rgba(157, 123, 255, 0.4);
+  text-shadow:
+    0 0 30px rgba(157, 123, 255, 0.8),
+    0 0 90px rgba(157, 123, 255, 0.4);
 }
 
 .sub {
@@ -81,8 +103,13 @@ h1 {
   font-size: 0.95rem;
   color: #c9c3ea;
 }
-.howto span { color: var(--accent); margin-right: 0.5em; }
-.howto em { color: var(--ink); }
+.howto span {
+  color: var(--accent);
+  margin-right: 0.5em;
+}
+.howto em {
+  color: var(--ink);
+}
 
 #start {
   font-family: inherit;
@@ -94,14 +121,21 @@ h1 {
   border: 1px solid var(--accent);
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+  transition:
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
   text-shadow: 0 0 12px rgba(157, 123, 255, 0.9);
 }
 #start:hover {
   background: rgba(157, 123, 255, 0.16);
-  box-shadow: 0 0 40px rgba(157, 123, 255, 0.5), inset 0 0 20px rgba(157, 123, 255, 0.2);
+  box-shadow:
+    0 0 40px rgba(157, 123, 255, 0.5),
+    inset 0 0 20px rgba(157, 123, 255, 0.2);
 }
-button:disabled { opacity: 0.6; cursor: wait; }
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 
 #controls {
   position: fixed;
@@ -119,8 +153,11 @@ button:disabled { opacity: 0.6; cursor: wait; }
   border-radius: 12px;
   font-size: 0.9rem;
 }
-#controls label { color: #c9c3ea; }
-#controls select, #controls button {
+#controls label {
+  color: #c9c3ea;
+}
+#controls select,
+#controls button {
   min-height: 44px;
   padding: 6px 12px;
   font: inherit;
@@ -130,17 +167,37 @@ button:disabled { opacity: 0.6; cursor: wait; }
   border-radius: 6px;
   cursor: pointer;
 }
-#controls button:hover { background: #352651; }
-#status { flex-basis: 100%; color: #c9c3ea; font-size: 0.8rem; }
+#controls button:hover {
+  background: #352651;
+}
+#status {
+  flex-basis: 100%;
+  color: #c9c3ea;
+  font-size: 0.8rem;
+}
 
 @media (max-width: 600px) {
-  .overlay-inner { padding: 1.5rem; }
-  h1 { font-size: clamp(1.6rem, 7vw, 2.2rem); letter-spacing: 0.18em; margin-left: 0.09em; }
-  .howto { margin: 1.3rem 0; line-height: 1.65; }
-  #controls { padding: 8px; }
+  .overlay-inner {
+    padding: 1.5rem;
+  }
+  h1 {
+    font-size: clamp(1.6rem, 7vw, 2.2rem);
+    letter-spacing: 0.18em;
+    margin-left: 0.09em;
+  }
+  .howto {
+    margin: 1.3rem 0;
+    line-height: 1.65;
+  }
+  #controls {
+    padding: 8px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  #overlay, #start { transition: none; }
+  #overlay,
+  #start {
+    transition: none;
+  }
 }
 
 .fine {

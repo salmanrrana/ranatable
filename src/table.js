@@ -10,28 +10,86 @@
 // Coordinates are normalized 0..1 (x right, y down) to stay resolution-free.
 
 export const GLYPH_TYPES = [
-  { type: 'drone',     label: 'DRONE',     symbol: '∿', hue: 265, desc: 'endless swelling tone' },
-  { type: 'pulse',     label: 'PULSE',     symbol: '⣿', hue: 205, desc: 'glass arpeggios' },
-  { type: 'echo',      label: 'ECHO',      symbol: '⟳', hue: 175, desc: 'repeating shadows' },
-  { type: 'cathedral', label: 'CATHEDRAL', symbol: '⛫', hue: 300, desc: 'vast stone air' },
-  { type: 'shimmer',   label: 'SHIMMER',   symbol: '✦', hue: 45,  desc: 'ascending light' },
-  { type: 'crush',     label: 'CRUSH',     symbol: '▚', hue: 0,   desc: 'broken signal' },
-  { type: 'tides',     label: 'TIDES',     symbol: '≈', hue: 140, desc: 'breathing filter' },
-  { type: 'vibrato',   label: 'VIBRATO',   symbol: '↯', hue: 25,  desc: 'trembling pitch' },
-  { type: 'sound',    label: 'SOUND',    symbol: '◈', hue: 220, desc: 'Aether · Velvet · Glass · Ember' },
-  { type: 'tonality',  label: 'TONALITY',  symbol: '♯', hue: 330, desc: 'change the mode' },
+  {
+    type: 'drone',
+    label: 'DRONE',
+    symbol: '∿',
+    hue: 265,
+    desc: 'endless swelling tone',
+  },
+  {
+    type: 'pulse',
+    label: 'PULSE',
+    symbol: '⣿',
+    hue: 205,
+    desc: 'glass arpeggios',
+  },
+  {
+    type: 'echo',
+    label: 'ECHO',
+    symbol: '⟳',
+    hue: 175,
+    desc: 'repeating shadows',
+  },
+  {
+    type: 'cathedral',
+    label: 'CATHEDRAL',
+    symbol: '⛫',
+    hue: 300,
+    desc: 'vast stone air',
+  },
+  {
+    type: 'shimmer',
+    label: 'SHIMMER',
+    symbol: '✦',
+    hue: 45,
+    desc: 'ascending light',
+  },
+  { type: 'crush', label: 'CRUSH', symbol: '▚', hue: 0, desc: 'broken signal' },
+  {
+    type: 'tides',
+    label: 'TIDES',
+    symbol: '≈',
+    hue: 140,
+    desc: 'breathing filter',
+  },
+  {
+    type: 'vibrato',
+    label: 'VIBRATO',
+    symbol: '↯',
+    hue: 25,
+    desc: 'trembling pitch',
+  },
+  {
+    type: 'sound',
+    label: 'SOUND',
+    symbol: '◈',
+    hue: 220,
+    desc: 'Aether · Velvet · Glass · Ember',
+  },
+  {
+    type: 'tonality',
+    label: 'TONALITY',
+    symbol: '♯',
+    hue: 330,
+    desc: 'change the mode',
+  },
 ];
 
-export const DOCK_W = 0.12;        // left strip, normalized
-const GRAB_RADIUS = 0.075;         // how close a pinch must be to seize a glyph
-const TWIST_GAIN = 0.55;           // wrist radians -> level change
-const TWIST_DEADZONE = 0.06;       // ignore tiny jitter
-const MOVE_FREEZE = 0.012;         // motion threshold in units of the short screen edge
-const DOCK_SLOTS = GLYPH_TYPES.map((g, i) => ({ ...g, x: DOCK_W / 2, y: (i + 0.5) / GLYPH_TYPES.length }));
+export const DOCK_W = 0.12; // left strip, normalized
+const GRAB_RADIUS = 0.075; // how close a pinch must be to seize a glyph
+const TWIST_GAIN = 0.55; // wrist radians -> level change
+const TWIST_DEADZONE = 0.06; // ignore tiny jitter
+const MOVE_FREEZE = 0.012; // motion threshold in units of the short screen edge
+const DOCK_SLOTS = GLYPH_TYPES.map((g, i) => ({
+  ...g,
+  x: DOCK_W / 2,
+  y: (i + 0.5) / GLYPH_TYPES.length,
+}));
 
 export class Table {
   constructor() {
-    this.glyphs = [];   // { id, type, x, y, level, held, birth }
+    this.glyphs = []; // { id, type, x, y, level, held, birth }
     this._nextId = 1;
     this.resize(1280, 720);
     // one grab slot per hand
@@ -48,7 +106,9 @@ export class Table {
     return Math.hypot((a.x - b.x) * this._scaleX, (a.y - b.y) * this._scaleY);
   }
 
-  dockSlots() { return DOCK_SLOTS; }
+  dockSlots() {
+    return DOCK_SLOTS;
+  }
 
   // hands: array from Hands.update — uses pinch point, pinching, roll.
   update(hands) {
@@ -77,36 +137,57 @@ export class Table {
     const anchor = hand.landmarks?.[0] ?? hand.palm ?? p;
 
     // Nearest live glyph within reach wins…
-    let best = null, bd = GRAB_RADIUS;
+    let best = null,
+      bd = GRAB_RADIUS;
     for (const g of this.glyphs) {
       if (g.held) continue;
       const d = this._distance(g, p);
-      if (d < bd) { bd = d; best = g; }
+      if (d < bd) {
+        bd = d;
+        best = g;
+      }
     }
     if (best) {
       best.held = true;
-      this._grabs.set(hand.slot, { glyph: best, lastRoll: hand.roll, lastAnchor: anchor });
+      this._grabs.set(hand.slot, {
+        glyph: best,
+        lastRoll: hand.roll,
+        lastAnchor: anchor,
+      });
       return;
     }
 
     // …otherwise try to pluck a seed from the dock.
     if (p.x < DOCK_W + GRAB_RADIUS / 2) {
       const slots = this.dockSlots();
-      const seed = slots.reduce((best, s) => this._distance(s, p) < this._distance(best, p) ? s : best);
+      const seed = slots.reduce((best, s) =>
+        this._distance(s, p) < this._distance(best, p) ? s : best,
+      );
       if (this._distance(seed, p) < GRAB_RADIUS) {
         // Each glyph controls one shared effect. Reuse its existing glyph so
         // duplicate controls cannot fight over the same sound or grow forever.
-        let g = this.glyphs.find(g => g.type === seed.type);
+        let g = this.glyphs.find((g) => g.type === seed.type);
         if (g?.held) return;
         if (!g) {
-          g = { id: this._nextId++, type: seed.type, x: p.x, y: p.y,
-            level: 0.6, held: false, birth: performance.now() };
+          g = {
+            id: this._nextId++,
+            type: seed.type,
+            x: p.x,
+            y: p.y,
+            level: 0.6,
+            held: false,
+            birth: performance.now(),
+          };
           this.glyphs.push(g);
         }
         g.x = p.x;
         g.y = p.y;
         g.held = true;
-        this._grabs.set(hand.slot, { glyph: g, lastRoll: hand.roll, lastAnchor: anchor });
+        this._grabs.set(hand.slot, {
+          glyph: g,
+          lastRoll: hand.roll,
+          lastAnchor: anchor,
+        });
       }
     }
   }

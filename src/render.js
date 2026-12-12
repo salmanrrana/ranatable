@@ -32,7 +32,11 @@ export class Renderer {
   _resize() {
     // Bound total pixels as well as DPR: a 4K display otherwise asks the
     // canvas to redraw tens of millions of pixels every frame.
-    const dpr = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(3_000_000 / (innerWidth * innerHeight)));
+    const dpr = Math.min(
+      devicePixelRatio || 1,
+      1.5,
+      Math.sqrt(3_000_000 / (innerWidth * innerHeight)),
+    );
     this.canvas.width = innerWidth * dpr;
     this.canvas.height = innerHeight * dpr;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -59,14 +63,15 @@ export class Renderer {
 
   // Soft drifting bands of light along the bottom — the "table" surface.
   _aurora(ctx, t, active) {
-    const h = this.h, w = this.w;
+    const h = this.h,
+      w = this.w;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     for (let i = 0; i < 3; i++) {
       const y = h * (0.75 + 0.06 * i) + Math.sin(t * 0.3 + i * 2) * 14;
       const grad = ctx.createLinearGradient(0, y - 120, 0, y + 60);
       const hue = 250 + i * 25 + Math.sin(t * 0.2 + i) * 12;
-      const alpha = active ? 0.10 : 0.05;
+      const alpha = active ? 0.1 : 0.05;
       grad.addColorStop(0, 'hsla(' + hue + ', 80%, 60%, 0)');
       grad.addColorStop(0.7, 'hsla(' + hue + ', 80%, 60%, ' + alpha + ')');
       grad.addColorStop(1, 'hsla(' + hue + ', 80%, 60%, 0)');
@@ -77,7 +82,8 @@ export class Renderer {
   }
 
   _dock(ctx, t, table) {
-    const w = this.w, h = this.h;
+    const w = this.w,
+      h = this.h;
     const dw = DOCK_W * w;
 
     ctx.save();
@@ -96,9 +102,10 @@ export class Renderer {
     ctx.setLineDash([]);
 
     for (const s of table.dockSlots()) {
-      const x = s.x * w, y = s.y * h;
+      const x = s.x * w,
+        y = s.y * h;
       const pulse = 1 + Math.sin(t * 1.4 + s.y * 9) * 0.06;
-      const radius = Math.min(20, dw * 0.32, h / GLYPH_TYPES.length * 0.28);
+      const radius = Math.min(20, dw * 0.32, (h / GLYPH_TYPES.length) * 0.28);
       this._sigil(ctx, x, y, radius * pulse, s, 0.75);
       ctx.fillStyle = 'rgba(216, 210, 247, 0.9)';
       ctx.font = '10px Palatino, serif';
@@ -110,7 +117,8 @@ export class Renderer {
 
   _glyph(ctx, g, t) {
     const spec = TYPE_BY_NAME[g.type];
-    const x = g.x * this.w, y = g.y * this.h;
+    const x = g.x * this.w,
+      y = g.y * this.h;
     const age = (performance.now() - (g.birth ?? 0)) / 1000;
     const born = Math.min(1, age * 2.5);
     const r = (26 + g.level * 14) * born;
@@ -157,7 +165,11 @@ export class Renderer {
       ctx.fillStyle = 'rgba(232, 228, 255, 0.85)';
       ctx.font = 'italic 11px Palatino, serif';
       ctx.textAlign = 'center';
-      ctx.fillText(spec.desc + '  ·  twist to dial  ' + Math.round(g.level * 100) + '%', x, y - r - 18);
+      ctx.fillText(
+        spec.desc + '  ·  twist to dial  ' + Math.round(g.level * 100) + '%',
+        x,
+        y - r - 18,
+      );
     }
     ctx.restore();
   }
@@ -188,7 +200,8 @@ export class Renderer {
   }
 
   _hand(ctx, hand, t) {
-    const w = this.w, h = this.h;
+    const w = this.w,
+      h = this.h;
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
 
@@ -236,7 +249,14 @@ export class Renderer {
       ctx.globalCompositeOperation = 'screen';
       const p = hand.pinch;
       const r = 10 + Math.sin(t * 10) * 2;
-      const glow = ctx.createRadialGradient(p.x * w, p.y * h, 0, p.x * w, p.y * h, r * 3);
+      const glow = ctx.createRadialGradient(
+        p.x * w,
+        p.y * h,
+        0,
+        p.x * w,
+        p.y * h,
+        r * 3,
+      );
       glow.addColorStop(0, 'rgba(255, 250, 220, 0.9)');
       glow.addColorStop(1, 'rgba(255, 250, 220, 0)');
       ctx.fillStyle = glow;
@@ -245,7 +265,11 @@ export class Renderer {
       ctx.fill();
     } else if (hand.openness > 0.25) {
       // Singing: emit motes from the palm.
-      if (!this.reducedMotion && this.particles.length < 120 && Math.random() < this.dt * 24) {
+      if (
+        !this.reducedMotion &&
+        this.particles.length < 120 &&
+        Math.random() < this.dt * 24
+      ) {
         this.particles.push({
           x: hand.palm.x * w,
           y: hand.palm.y * h,
@@ -263,7 +287,8 @@ export class Renderer {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     this.particles = this.particles.filter((p) => p.life > 0);
-    if (this.particles.length > 220) this.particles.splice(0, this.particles.length - 220);
+    if (this.particles.length > 220)
+      this.particles.splice(0, this.particles.length - 220);
     for (const p of this.particles) {
       p.x += p.vx * this.dt * 60;
       p.y += p.vy * this.dt * 60;
@@ -281,7 +306,11 @@ export class Renderer {
     ctx.fillStyle = 'rgba(200, 195, 235, 0.55)';
     ctx.font = '12px Palatino, serif';
     ctx.textAlign = 'right';
-    ctx.fillText((soundName ? soundName + ' · ' : '') + modeName, this.w - 18, this.h - 16);
+    ctx.fillText(
+      (soundName ? soundName + ' · ' : '') + modeName,
+      this.w - 18,
+      this.h - 16,
+    );
     ctx.restore();
   }
 }
