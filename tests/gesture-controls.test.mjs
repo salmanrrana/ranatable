@@ -53,6 +53,71 @@ test('real open, pointing, thumbs-up, and victory poses keep their finger states
   }
 });
 
+test('a compact pinch releases into a fist and stays released as the wrist tilts', () => {
+  const pose = poses.find((p) => p.name === 'fist');
+  const aspect = pose.videoHeight / pose.videoWidth;
+  const gestures = new Gestures();
+  const viewport = { ...pose, width: 720, height: 720 };
+  const [grip] = structuredClone(pose.result.landmarks);
+  // Move the thumb and index out together, keeping the other fingers curled.
+  grip[8] = { ...grip[6], x: grip[6].x + 0.13 };
+  grip[4] = { ...grip[8], x: grip[8].x - 0.035 };
+  const [pinch] = gestures.read({ landmarks: [grip] }, viewport, 0);
+  assert.equal(pinch.openness, 0);
+  assert.equal(pinch.gesture, 'pinch');
+  for (const tilt of [0, 0.4, 0.6, 0.8, 1]) {
+    // Project the recorded fist around the horizontal axis. The folded
+    // fingertip can appear above its knuckle without extending at all.
+    const lm = pose.result.landmarks[0].map(({ x, y, z }) => ({
+      x,
+      y: 0.5 + (y - 0.5) * Math.cos(tilt) + (z * Math.sin(tilt)) / aspect,
+      z: z * Math.cos(tilt) - (y - 0.5) * aspect * Math.sin(tilt),
+    }));
+    const [hand] = gestures.read(
+      { landmarks: [lm] },
+      viewport,
+      33 + tilt * 200,
+    );
+    assert.equal(hand.gesture, 'fist');
+  }
+});
+
+test('projected fingertip overlap only grabs when the tips meet in depth', () => {
+  const pose = poses.find((p) => p.name === 'hands');
+  const lm = structuredClone(pose.result.landmarks[0]);
+  const gestures = new Gestures();
+  function read(depth, time) {
+    lm[4] = { ...lm[8], z: lm[8].z + depth };
+    return gestures.read(
+      { landmarks: [lm] },
+      { ...pose, width: 720, height: 382 },
+      time,
+    )[0];
+  }
+  assert.equal(read(0.2, 0).pinching, false);
+  assert.equal(read(0.01, 33).pinching, true);
+  assert.equal(read(0.2, 66).pinching, false);
+});
+
+test('nearby stationary hands keep their slots when the detector swaps labels', () => {
+  const pose = poses.find((p) => p.name === 'hands');
+  const [a] = pose.result.landmarks;
+  const b = a.map((p) => ({ ...p, x: p.x - 0.08 }));
+  const gestures = new Gestures();
+  function read(names, time) {
+    const handednesses = names.map((categoryName) => [{ categoryName }]);
+    return gestures
+      .read(
+        { landmarks: [a, b], handednesses },
+        { ...pose, width: 720, height: 382 },
+        time,
+      )
+      .map((hand) => hand.slot);
+  }
+  const first = read(['Right', 'Left'], 0);
+  assert.deepEqual(read(['Left', 'Right'], 33), first);
+});
+
 test('turning around a stationary wrist adjusts the dial even though the pinch point moves', () => {
   const table = new Table();
   const seed = table.dockSlots()[0];

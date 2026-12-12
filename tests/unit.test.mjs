@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RanaAudio, MODES } from '../src/audio.js';
-import { Gestures, toScreen } from '../src/gestures.js';
+import { Gestures } from '../src/gestures.js';
 import { Table } from '../src/table.js';
 
 const viewport = {
@@ -131,19 +131,14 @@ test('physical hand identity survives detector reordering and label flicker', ()
   assert.deepEqual(gestures.read(result([]), viewport, 166), []);
 });
 
-test('mirror-cover transform stays aligned on landscape and portrait screens', () => {
-  assert.deepEqual(
-    toScreen(
-      { x: 0.5, y: 0.5 },
-      { videoWidth: 1280, videoHeight: 720, width: 390, height: 844 },
-    ),
-    { x: 0.5, y: 0.5 },
+test('the mirrored hand stays in frame when a landscape camera feeds a portrait screen', () => {
+  const lm = hand(0.75);
+  const [tracked] = new Gestures().read(
+    result([lm]),
+    { videoWidth: 1280, videoHeight: 720, width: 390, height: 844 },
+    100,
   );
-  const left = toScreen(
-    { x: 0, y: 0.5 },
-    { videoWidth: 1280, videoHeight: 720, width: 1280, height: 720 },
-  );
-  assert.deepEqual(left, { x: 1, y: 0.5 });
+  assert.deepEqual(tracked.landmarks[0], { x: 0.25, y: 0.8 });
 });
 
 function grab(table, x, y, roll = 0, pinching = true) {
@@ -177,4 +172,79 @@ test('dock grabs select the closest seed and reuse each shared effect', () => {
   grab(table, seed.x, seed.y);
   table.update([]);
   assert.equal(table.glyphs.length, 0);
+});
+
+const pinchAt = (slot, x, y = 0.5) => ({
+  slot,
+  pinching: true,
+  pinch: { x, y },
+  roll: 0,
+});
+
+test('two free pinches zoom around their midpoint without moving the sound controls', () => {
+  const table = new Table();
+  const glyph = { type: 'echo', x: 0.56, y: 0.65, level: 0.4 };
+  table.glyphs.push(glyph);
+  const spread = (r) =>
+    table.update([pinchAt(0, 0.56 - r), pinchAt(1, 0.56 + r)]);
+  spread(0.15);
+  spread(0.151);
+  assert.equal(table.zoom, 1);
+  spread(0.3);
+  assert.ok(Math.abs(table.zoom - 2) < 0.001);
+  const position = table.project(glyph);
+  assert.ok(Math.abs(position.y - 0.8) < 0.001);
+  assert.deepEqual(glyph, { type: 'echo', x: 0.56, y: 0.65, level: 0.4 });
+  table.update([
+    { slot: 0, pinching: false },
+    pinchAt(1, position.x, position.y),
+  ]);
+  assert.ok(!glyph.held, 'lifting just one pinch must not grab');
+  table.update([]);
+  grab(table, position.x, position.y);
+  assert.ok(glyph.held);
+  grab(table, position.x + 0.1, position.y);
+  assert.ok(Math.abs(glyph.x - 0.61) < 0.001);
+  grab(table, 0.04, position.y);
+  table.update([]);
+  assert.equal(table.glyphs.length, 0, 'the dock remains at the left edge');
+});
+
+test('zoom stays bounded, is reversible, and yields to a dock pinch', () => {
+  const table = new Table();
+  table.resize(390, 844);
+  const span = (r) =>
+    table.update([pinchAt(1, 0.55, 0.5 - r), pinchAt(0, 0.55, 0.5 + r)]);
+  span(0.1);
+  span(0.45);
+  assert.equal(table.zoom, 3);
+  span(0.08);
+  assert.equal(table.zoom, 1);
+  span(0.2);
+  table.update([
+    { slot: 0, pinching: false },
+    { slot: 1, pinching: false },
+  ]);
+  const seed = table.dockSlots()[2];
+  table.update([pinchAt(0, seed.x, seed.y), pinchAt(1, 0.6)]);
+  table.update([pinchAt(0, 0.4, seed.y), pinchAt(1, 0.8)]);
+  assert.equal(table.glyphs[0].held, true);
+  assert.ok(Math.abs(table.project(table.glyphs[0]).x - 0.4) < 0.001);
+  table.update([]);
+  table.resetZoom();
+  assert.equal(table.zoom, 1);
+  assert.equal(table.project(table.glyphs[0]).x, table.glyphs[0].x);
+});
+
+test('a brief detection gap during zoom cannot pluck a seed at the edge', () => {
+  const table = new Table();
+  table.update([pinchAt(0, 0.3), pinchAt(1, 0.7)], 0);
+  table.update([pinchAt(0, 0.2), pinchAt(1, 0.8)], 50);
+  table.update([], 90);
+  table.update([pinchAt(0, 0.1), pinchAt(1, 0.9)], 150);
+  assert.equal(table.glyphs.length, 0);
+  assert.ok(Math.abs(table.zoom - 2) < 0.001);
+  table.update([], 200);
+  table.update([pinchAt(0, 0.1), pinchAt(1, 0.9)], 1400);
+  assert.equal(table.glyphs.length, 1);
 });

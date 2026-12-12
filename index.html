@@ -11,8 +11,10 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <video id="video" playsinline muted></video>
-    <canvas id="stage"></canvas>
+    <div id="instrument">
+      <video id="video" playsinline muted></video>
+      <canvas id="stage"></canvas>
+    </div>
 
     <div id="overlay">
       <div class="overlay-inner">
@@ -34,6 +36,10 @@
           <p>
             <span>◍</span> Pinch a placed glyph and
             <em>twist your wrist</em> &nbsp;→&nbsp; turn it up or down.
+          </p>
+          <p>
+            <span>◍</span> Pinch empty space with both hands. Spread to zoom in,
+            bring them together to zoom out.
           </p>
           <p>
             <span>◍</span> Drag a glyph back into the dock &nbsp;→&nbsp; it
@@ -58,6 +64,7 @@
       <label for="sound">Sound</label>
       <select id="sound"></select>
       <button id="pause" type="button">Pause</button>
+      <button id="reset" type="button" hidden>Reset zoom</button>
       <span id="status" role="status">Show an open hand</span>
     </div>
 

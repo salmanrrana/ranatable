@@ -609,7 +609,7 @@ test(
 test(
   'real MediaPipe processes mobile frames in WebKit',
   { skip: !process.env.REAL_TRACKING, timeout: 60000 },
-  async (t) => {
+  async () => {
     const safari = await webkit.launch({
       executablePath: process.env.WEBKIT_PATH || undefined,
     });
@@ -626,38 +626,6 @@ test(
         if (['warning', 'error'].includes(message.type()))
           logs.push(message.text());
       });
-      const supportsWorkerGL = await page.evaluate(
-        () =>
-          new Promise((resolve, reject) => {
-            const url = URL.createObjectURL(
-              new Blob(
-                [
-                  "postMessage(!!new OffscreenCanvas(1, 1).getContext('webgl2'));",
-                ],
-                { type: 'text/javascript' },
-              ),
-            );
-            const worker = new Worker(url);
-            const cleanup = () => {
-              worker.terminate();
-              URL.revokeObjectURL(url);
-            };
-            worker.onmessage = ({ data }) => {
-              cleanup();
-              resolve(data);
-            };
-            worker.onerror = (event) => {
-              cleanup();
-              reject(new Error(event.message));
-            };
-          }),
-      );
-      if (!supportsWorkerGL) {
-        t.skip(
-          'This WebKit runtime has no worker WebGL context; real tracking requires a graphics-capable WebKit or iPhone.',
-        );
-        return;
-      }
       const tracked = await page
         .evaluate(async () => {
           const { Hands } = await import('/src/hands.js');
@@ -668,7 +636,7 @@ test(
             'https://storage.googleapis.com/mediapipe-assets/right_hands.jpg';
           await image.decode();
           // WebKit has no canvas.captureStream. Feed real bitmap pixels through
-          // the same Hands.update / worker path, with video frame metadata.
+          // Hands.update with video frame metadata, including the CPU fallback.
           const source = document.createElement('canvas');
           source.width = source.videoWidth = image.width;
           source.height = source.videoHeight = image.height;
@@ -682,7 +650,7 @@ test(
               hands.update(source);
               await new Promise((resolve) => setTimeout(resolve, 30));
             }
-            return hands.hands.length;
+            return hands.hands.map((hand) => hand.palm);
           } finally {
             hands.dispose();
           }
@@ -692,7 +660,11 @@ test(
           throw error;
         });
       console.log('WebKit real tracking:', { hands: tracked, errors, logs });
-      assert.equal(tracked, 2);
+      assert.equal(tracked.length, 2);
+      assert.ok(
+        tracked.every(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1),
+        'both palms must be visible',
+      );
       assert.deepEqual(errors, []);
       await page.goto(origin);
       await page.evaluate(() => {
@@ -714,6 +686,90 @@ test(
       assert.ok(button.x >= 0 && button.x + button.width <= 390);
     } finally {
       await safari.close();
+    }
+  },
+);
+
+test(
+  'camera transfer failures recover into a playable, zoomable table',
+  { timeout: 20000 },
+  async () => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    });
+    try {
+      const poses = JSON.parse(
+        await readFile(
+          new URL('./fixtures/hand-poses.json', import.meta.url),
+          'utf8',
+        ),
+      );
+      const { result } = poses.find((pose) => pose.name === 'hands');
+      // Replay two pinches on the page after the worker's bitmap path fails.
+      await context.route('**/@mediapipe/**', (route) =>
+        route.fulfill({
+          contentType: 'text/javascript',
+          body: `
+      export const FilesetResolver = { forVisionTasks: async () => ({}) };
+      export const HandLandmarker = {createFromOptions: async () => ({
+        detectForVideo(video) {
+          if (!(video instanceof HTMLVideoElement)) throw Error('expected camera video');
+          if (!window.span) return {landmarks:[]};
+          const landmarks = ${JSON.stringify(result.landmarks)}.map((hand,i) => {
+            const x = 0.5 + (i ? -1 : 1) * window.span / 2;
+            const shift = x - hand[8].x;
+            const points = hand.map(p => ({...p, x:p.x + shift}));
+            points[4] = points[8];
+            return points;
+          });
+          return {landmarks};
+        },
+        close() {}
+      })};`,
+        }),
+      );
+      const page = await context.newPage();
+      await page.goto(origin);
+      await page.evaluate(() => {
+        window.failures = 0;
+        window.createImageBitmap = async () => {
+          window.failures++;
+          throw Error('camera transfer unavailable');
+        };
+        window.span = 0.3;
+      });
+      await page.click('#start');
+      await page.waitForFunction(() =>
+        document.querySelector('#status').textContent.startsWith('Zoom'),
+      );
+      assert.equal(await page.evaluate(() => window.failures), 3);
+      const aligned = await page.evaluate(() => {
+        const video = document.querySelector('#video');
+        const stage = document.querySelector('#stage').getBoundingClientRect();
+        return (
+          stage.width <= innerWidth &&
+          stage.height <= innerHeight &&
+          Math.abs(
+            stage.width / stage.height - video.videoWidth / video.videoHeight,
+          ) < 0.001
+        );
+      });
+      assert.ok(aligned);
+      await page.evaluate(() => (window.span = 0.6));
+      const reset = page.getByRole('button', { name: 'Reset zoom' });
+      await reset.waitFor();
+      await page.evaluate(() => (window.span = 0));
+      await page.waitForFunction(() =>
+        document
+          .querySelector('#status')
+          .textContent.startsWith('Show an open hand'),
+      );
+      await reset.click();
+      assert.ok(await reset.isHidden());
+      assert.ok(await page.locator('#err').isHidden());
+    } finally {
+      await context.close();
     }
   },
 );

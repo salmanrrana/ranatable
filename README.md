@@ -29,11 +29,18 @@ Headphones recommended. Everything runs on-device — no video ever leaves your 
 | **Pinch a glyph in the left dock, drag it out** | A live glyph is born on the table.                                                                            |
 | **Pinch + drag a placed glyph**                 | Reposition it — _where_ it sits on the table shapes its sound (e.g. Echo: x = delay time, y = feedback).      |
 | **Pinch a glyph and twist your wrist**          | The dial. Clockwise = turn it up, counter-clockwise = down. The glowing ring shows the level.                 |
+| **Pinch empty space with both hands**           | Spread your hands to zoom in (up to 3×). Bring them together to zoom out.                                     |
 | **Drag a glyph back into the dock**             | It dissolves.                                                                                                 |
 
 The label beside each hand shows **OPEN**, **PINCH**, **FIST**, or **REST**.
 A closed fist releases a glyph; it cannot grab one. To turn a dial, keep your
 wrist in place and rotate your hand. Moving the wrist drags the glyph.
+
+To zoom, touch each thumb to its index finger away from glyphs and the dock.
+The dotted line connects the two pinches and shows the magnification. Zoom
+centers on the starting midpoint. Release to keep the view or use **Reset zoom**
+to see the whole table again. The dock stays put and zoom leaves the sound
+settings alone.
 
 ## Sound palettes
 
@@ -55,7 +62,10 @@ automatically; press **Resume** when you return. For steady tracking, light your
 hands evenly and keep your whole hand in view. Brief tracking loss releases
 notes and grabs instead of leaving a phantom hand playing.
 
-The camera stays clearly visible while playing. Tracking accepts the latest
+The table fits the whole camera image, so you can see both hands even if the
+camera and screen have different orientations. If you see no hand guide,
+bring an open palm closer to the camera in even light. Tracking requires
+WebGL 2. Tracking accepts the latest
 completed detection even on slower devices; only missing results expire, with
 a short timeout adjusted to the detection rate (at most one second). The first
 detection gets up to 15 seconds for mobile model startup. If a worker stops
@@ -82,7 +92,8 @@ One glyph per effect: plucking its dock seed again picks up the existing glyph.
 
 ## ⚙ How it works
 
-- **Hand tracking** — [MediaPipe HandLandmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker/web_js) runs in a worker, with GPU acceleration when available and a CPU fallback for software rendering. Only one frame can be in flight, with a maximum of 30 detections per second and a lower rate on slower devices. Gesture distances use aspect-correct camera coordinates, the original pinch/finger hysteresis, and a separate fist check. Spatial matching keeps hand identity stable; displayed landmarks use the latest detection directly, with the camera's mirrored cover transform.
+- **Hand tracking** — [MediaPipe HandLandmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker/web_js) normally runs in a worker at up to 30 detections per second, with GPU acceleration where available. If a browser only supports WebGL 2 on the page or repeatedly fails to transfer camera frames, the CPU detector reads video directly on the page at up to 15 detections per second. Slow devices can feel less responsive in this mode.
+- **Gestures** — Fingertip distance accounts for camera aspect ratio, hand size and estimated depth. Pinches have distinct grab and release thresholds. The index must reach beyond the palm when the other fingers curl. Wrist position helps keep each hand attached to its own control if the detector switches labels.
 - **Sound** — [Tone.js](https://tonejs.github.io/): two FM voices through a bass cleanup filter, vibrato, bitcrusher, autofilter, feedback delay, shimmer, six-second reverb, and limiter. A detuned drone and a six-voice maximum pulse instrument fill out the sound. Unchanged controls skip audio automation; reverb is generated once per audio session.
 - **Drawing** — up to 60 frames per second, a three-million-pixel canvas budget, cached glyph glows, and bounded particles. Reduced-motion preferences suppress decorative motion.
 - **No build step** — plain ES modules + canvas. Deploys as static files. Node dependencies are only for local checks.
@@ -111,8 +122,9 @@ output and bass bounds, slow detections reaching the playing screen, idle automa
 tracker failure cleanup, automatic recovery from a silent worker, and mobile retry layout. The optional real-model check exercises Chromium and WebKit and also saves desktop
 and mobile screenshots under `test-results/` (gitignored). Set `CHROMIUM_PATH`
 if you want to use an existing Chromium installation, or `WEBKIT_PATH` for WebKit.
-The real WebKit check reports a skip on runtimes without worker WebGL; that
-is not a substitute for checking tracking on an actual iPhone.
+WebKit runs the real model even when only the page supports WebGL 2.
+A separate test simulates failed camera frame transfers, then checks that
+two pinches can zoom the table and that the reset button works.
 
 The gesture checks include recorded model outputs from public MediaPipe hand
 images (source URLs are stored with the fixtures), plus pinch/release and wrist

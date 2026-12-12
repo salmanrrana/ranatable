@@ -32,23 +32,25 @@ body {
   font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
 }
 
-#video {
+#instrument {
   position: fixed;
   inset: 0;
+  margin: auto;
   width: 100vw;
-  height: 100vh;
-  height: 100dvh; /* tablets: exclude browser chrome so nothing hangs off-screen */
-  object-fit: cover;
-  transform: scaleX(-1); /* mirror so it feels like a mirror */
-  opacity: 0.8; /* keep your hands clearly visible while playing */
+  height: 100dvh;
 }
 
+#video,
 #stage {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  width: 100%;
+  height: 100%;
+}
+
+#video {
+  transform: scaleX(-1);
+  opacity: 0.8;
 }
 
 #overlay {

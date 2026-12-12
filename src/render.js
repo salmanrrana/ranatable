@@ -25,23 +25,21 @@ export class Renderer {
       context.fillRect(0, 0, 128, 128);
       this._glows.set(spec.hue, sprite);
     }
-    this._resize();
-    addEventListener('resize', () => this._resize());
   }
 
-  _resize() {
+  resize(width, height) {
     // Bound total pixels as well as DPR: a 4K display otherwise asks the
     // canvas to redraw tens of millions of pixels every frame.
     const dpr = Math.min(
       devicePixelRatio || 1,
       1.5,
-      Math.sqrt(3_000_000 / (innerWidth * innerHeight)),
+      Math.sqrt(3_000_000 / (width * height)),
     );
-    this.canvas.width = innerWidth * dpr;
-    this.canvas.height = innerHeight * dpr;
+    this.canvas.width = width * dpr;
+    this.canvas.height = height * dpr;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.w = innerWidth;
-    this.h = innerHeight;
+    this.w = width;
+    this.h = height;
   }
 
   draw(state) {
@@ -55,7 +53,12 @@ export class Renderer {
 
     this._aurora(ctx, t, leadActive);
     this._dock(ctx, t, table);
-    for (const g of table.glyphs) this._glyph(ctx, g, t);
+    if (table.zoomGesture || table.zoom > 1) this._scaleMarks(ctx, table);
+    for (const g of table.glyphs) {
+      const point = table.visiblePosition(g);
+      if (point) this._glyph(ctx, g, t, point, table.zoom);
+    }
+    if (table.zoomGesture) this._zoomGuide(ctx, hands, table.zoom);
     for (const hand of hands) this._hand(ctx, hand, t);
     this._particles(ctx);
     this._hud(ctx, modeName, soundName);
@@ -110,18 +113,59 @@ export class Renderer {
       ctx.fillStyle = 'rgba(216, 210, 247, 0.9)';
       ctx.font = '10px Palatino, serif';
       ctx.textAlign = 'center';
-      ctx.fillText(s.label, x, y + radius + 13, dw - 4);
+      if (h >= 460) ctx.fillText(s.label, x, y + radius + 13, dw - 4);
     }
     ctx.restore();
   }
 
-  _glyph(ctx, g, t) {
+  // Give the eye a scale reference even before the first glyph is placed.
+  _scaleMarks(ctx, table) {
+    const spacing = Math.max(32, Math.min(this.w, this.h) / 10) * table.zoom;
+    const x0 = (DOCK_W * table.zoom + table.offset.x) * this.w;
+    const y0 = table.offset.y * this.h;
+    ctx.save();
+    ctx.fillStyle = 'rgba(231, 215, 255, 0.4)';
+    for (let x = x0; x < this.w; x += spacing) {
+      if (x <= DOCK_W * this.w) continue;
+      for (let y = y0; y < this.h; y += spacing)
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+    }
+    ctx.restore();
+  }
+
+  _zoomGuide(ctx, hands, zoom) {
+    const [a, b] = hands.map((hand) => hand.pinch);
+    if (!b) return;
+    const x = ((a.x + b.x) * this.w) / 2,
+      y = ((a.y + b.y) * this.h) / 2;
+    ctx.save();
+    ctx.strokeStyle = '#efe2ff';
+    ctx.setLineDash([3, 6]);
+    ctx.beginPath();
+    ctx.moveTo(a.x * this.w, a.y * this.h);
+    ctx.lineTo(b.x * this.w, b.y * this.h);
+    ctx.stroke();
+    ctx.fillStyle = '#161027';
+    ctx.beginPath();
+    ctx.roundRect(x - 32, y - 14, 64, 28, 14);
+    ctx.fill();
+    ctx.font = '15px Palatino, serif';
+    ctx.fillStyle = '#fff4cc';
+    ctx.textAlign = 'center';
+    ctx.fillText(zoom.toFixed(2) + '×', x, y + 5);
+    ctx.restore();
+  }
+
+  _glyph(ctx, g, t, point, zoom) {
     const spec = TYPE_BY_NAME[g.type];
-    const x = g.x * this.w,
-      y = g.y * this.h;
+    const x = point.x * this.w,
+      y = point.y * this.h;
     const age = (performance.now() - (g.birth ?? 0)) / 1000;
     const born = Math.min(1, age * 2.5);
-    const r = (26 + g.level * 14) * born;
+    const r =
+      Math.min(26 + g.level * 14, Math.min(this.w, this.h) * 0.06) *
+      born *
+      Math.sqrt(zoom);
 
     ctx.save();
 
@@ -242,6 +286,21 @@ export class Renderer {
       const label = hand.gesture.toUpperCase();
       ctx.strokeText(label, hand.palm.x * w, hand.palm.y * h + 22);
       ctx.fillText(label, hand.palm.x * w, hand.palm.y * h + 22);
+    }
+
+    // Show where a pinch will land as the fingertips approach.
+    if (!hand.pinching && hand.gesture !== 'fist' && hand.pinchStrength > 0) {
+      ctx.beginPath();
+      ctx.arc(
+        hand.pinch.x * w,
+        hand.pinch.y * h,
+        12 - 8 * hand.pinchStrength,
+        0,
+        2 * Math.PI,
+      );
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffeab3';
+      ctx.stroke();
     }
 
     // Pinch point becomes a bright star while pinching.

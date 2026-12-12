@@ -1,7 +1,7 @@
+import { createLandmarker } from './landmarker.js';
 import { Gestures, STALE_HAND_MS } from './gestures.js';
 
-// One frame in flight, at most 30 detections/sec. Slow inference drops frames
-// instead of queuing video or blocking drawing, audio controls, and input.
+// One frame in flight. Prefer the worker and drop frames when detection is slow.
 export class Hands {
   constructor() {
     this.hands = [];
@@ -18,10 +18,40 @@ export class Hands {
   }
 
   async init() {
-    if (this.worker) return;
+    if (this.worker || this.detector) return;
+    this.error = null;
     this._paused = false;
     this._usedFallback = false;
+    if (
+      typeof Worker === 'undefined' ||
+      typeof createImageBitmap === 'undefined'
+    )
+      return this._initCanvas();
     await this._initWorker();
+  }
+
+  // Both paths load the same model. Stop waiting on navigation or a stalled download.
+  async _load(start) {
+    let timer;
+    try {
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                'Hand tracking took too long to load. Check your connection and try again.',
+              ),
+            ),
+          45000,
+        );
+        this._cancelInit = () =>
+          reject(new DOMException('Hand tracking was stopped.', 'AbortError'));
+        start(resolve, reject);
+      });
+    } finally {
+      clearTimeout(timer);
+      this._cancelInit = null;
+    }
   }
 
   async _initWorker(delegate) {
@@ -35,29 +65,11 @@ export class Hands {
     this._receivedFrame = false;
     this._errors = 0;
     try {
-      await new Promise((resolve, reject) => {
-        const cleanup = () => {
-          clearTimeout(timer);
-          this._cancelInit = null;
-        };
+      const needsCanvas = await this._load((resolve, reject) => {
         const fail = (error) => {
           if (worker !== this.worker) return;
-          cleanup();
-          reject(error);
           this.error = error;
-        };
-        const timer = setTimeout(
-          () =>
-            fail(
-              new Error(
-                'Hand tracking took too long to load. Check your connection and try again.',
-              ),
-            ),
-          45000,
-        );
-        this._cancelInit = () => {
-          cleanup();
-          reject(new DOMException('Hand tracking was stopped.', 'AbortError'));
+          reject(error);
         };
         worker.onerror = (event) =>
           fail(
@@ -67,58 +79,100 @@ export class Hands {
           );
         worker.onmessage = ({ data }) => {
           if (worker !== this.worker) return;
-          if (data.type === 'ready') {
+          if (data.type === 'needs-canvas') resolve(true);
+          else if (data.type === 'ready') {
             this._ready = true;
-            cleanup();
-            resolve();
+            resolve(false);
           } else if (data.type === 'error') fail(new Error(data.message));
           else {
             this._pending = false;
             if (data.type === 'frame-error') {
-              if (++this._errors >= 3)
-                this.error = new Error(
-                  data.message || 'Hand tracking lost the camera. Try again.',
-                );
+              this._frameFailed();
               return;
             }
-            this._receivedFrame = true;
-            this._errors = 0;
-            this._interval = Math.max(
-              1000 / 30,
-              Math.min(100, data.inferenceMs * 1.2),
-            );
-            if (this._paused || data.generation !== this._generation) return;
-            const receivedAt = performance.now();
-            // Only one frame is in flight, so this is the latest result.
-            // Expire a hand when results STOP arriving, not before a slower
-            // device has had a chance to finish its first detection.
-            this._resultLifetime = Math.max(
-              STALE_HAND_MS,
-              Math.min(1000, (receivedAt - data.timestamp) * 1.5 + 50),
-            );
-            this._lastResultAt = receivedAt;
-            this.hands = this.gestures.read(
-              data.result,
-              this._viewport,
-              receivedAt,
-              this._resultLifetime,
-            );
+            if (!this._paused && data.generation === this._generation)
+              this._accept(data);
           }
         };
         worker.postMessage({ type: 'init', delegate });
       });
+      if (needsCanvas && worker === this.worker) {
+        worker.terminate();
+        this.worker = null;
+        await this._initCanvas();
+      }
     } catch (error) {
       if (worker === this.worker) this.dispose();
       throw error;
     }
   }
 
+  async _initCanvas() {
+    const canvas = document.createElement('canvas');
+    if (!canvas.getContext('webgl2'))
+      throw new Error(
+        'Hand tracking needs WebGL 2. Enable hardware acceleration or try a different browser.',
+      );
+    let cancelled = false;
+    try {
+      this.detector = await this._load((resolve, reject) => {
+        createLandmarker(canvas, 'CPU').then((detector) => {
+          if (cancelled) detector.close();
+          else resolve(detector);
+        }, reject);
+      });
+    } catch (error) {
+      cancelled = true;
+      throw error;
+    }
+    this._ready = true;
+    this.error = null;
+    this._lastSent = -Infinity;
+    this._interval = 100;
+  }
+
+  _frameFailed() {
+    if (++this._errors < 3) return;
+    // Some browsers expose ImageBitmap but cannot transfer camera frames.
+    this.worker.terminate();
+    this.worker = null;
+    this._ready = false;
+    this.hands = [];
+    this.gestures.reset();
+    void this._initCanvas().catch((error) => {
+      if (error.name !== 'AbortError') this.error = error;
+    });
+  }
+
+  _accept({ result, inferenceMs, timestamp }) {
+    this._receivedFrame = true;
+    this._errors = 0;
+    // Leave room for drawing and input if detection shares the UI thread.
+    this._interval = this.detector
+      ? Math.max(1000 / 15, Math.min(500, inferenceMs * 2))
+      : Math.max(1000 / 30, Math.min(100, inferenceMs * 1.2));
+    const receivedAt = performance.now();
+    this._resultLifetime = Math.max(
+      STALE_HAND_MS,
+      Math.min(
+        1000,
+        Math.max(receivedAt - timestamp, this._interval) * 1.5 + 50,
+      ),
+    );
+    this._lastResultAt = receivedAt;
+    this.hands = this.gestures.read(
+      result,
+      this._viewport,
+      receivedAt,
+      this._resultLifetime,
+    );
+  }
+
   update(video, now = performance.now()) {
     if (this.error) throw this.error;
     if (this.hands.length && now - this._lastResultAt > this._resultLifetime)
       this.hands = [];
-    if (!this.worker || !this._ready || this._paused || video.readyState < 2)
-      return;
+    if (!this._ready || this._paused || video.readyState < 2) return;
     if (this._pending) {
       // First inference includes lazy model/GPU setup on mobile. A ready
       // worker has not yet proved that its graphics path can process frames.
@@ -147,13 +201,21 @@ export class Hands {
       return;
     this._lastVideoTime = video.currentTime;
     this._lastSent = now;
-    this._pending = true;
     this._viewport = {
       videoWidth: video.videoWidth,
       videoHeight: video.videoHeight,
-      width: innerWidth,
-      height: innerHeight,
     };
+    if (this.detector) {
+      const start = performance.now();
+      const result = this.detector.detectForVideo(video, now);
+      this._accept({
+        result,
+        timestamp: now,
+        inferenceMs: performance.now() - start,
+      });
+      return;
+    }
+    this._pending = true;
     const worker = this.worker,
       generation = this._generation;
     createImageBitmap(video)
@@ -177,10 +239,10 @@ export class Hands {
           throw error;
         }
       })
-      .catch((error) => {
+      .catch(() => {
         if (worker !== this.worker) return;
         this._pending = false;
-        if (++this._errors >= 3) this.error = error;
+        this._frameFailed();
       });
   }
 
@@ -196,7 +258,10 @@ export class Hands {
   }
 
   dispose() {
+    this._ready = false;
     this._cancelInit?.();
+    this.detector?.close();
+    this.detector = null;
     this.worker?.terminate();
     this.worker = null;
     this._pending = false;

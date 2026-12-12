@@ -91,6 +91,7 @@ export class Table {
   constructor() {
     this.glyphs = []; // { id, type, x, y, level, held, birth }
     this._nextId = 1;
+    this.resetZoom();
     this.resize(1280, 720);
     // one grab slot per hand
     this._grabs = new Map(); // slot -> { glyph, lastRoll, lastAnchor }
@@ -110,86 +111,148 @@ export class Table {
     return DOCK_SLOTS;
   }
 
-  // hands: array from Hands.update — uses pinch point, pinching, roll.
-  update(hands) {
-    const seenHands = new Set();
+  resetZoom() {
+    this.zoom = 1;
+    this.offset = { x: 0, y: 0 };
+    this.zoomGesture = null;
+    this._lostZoom = null;
+    this._ignoreSlot = undefined;
+  }
 
-    for (const hand of hands) {
-      seenHands.add(hand.slot);
-      const grab = this._grabs.get(hand.slot);
+  // Only the view changes. Glyph positions continue to drive the same sound.
+  project(point) {
+    return {
+      x: point.x * this.zoom + this.offset.x,
+      y: point.y * this.zoom + this.offset.y,
+    };
+  }
 
-      if (hand.pinching) {
-        if (!grab) this._tryGrab(hand);
-        else this._drag(hand, grab);
-      } else if (grab) {
-        this._release(hand.slot, grab);
+  _unproject(point) {
+    return {
+      x: (point.x - this.offset.x) / this.zoom,
+      y: (point.y - this.offset.y) / this.zoom,
+    };
+  }
+
+  _zoom(a, b) {
+    const span = this._distance(a, b);
+    if (!this.zoomGesture) {
+      if (span < 0.16) return;
+      const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      this.zoomGesture = {
+        center,
+        focus: this._unproject(center),
+        span,
+        initial: this.zoom,
+      };
+      return;
+    }
+    // Measure from the initial span so noise never accumulates as zoom drift.
+    const { center, focus, initial, span: start } = this.zoomGesture;
+    const next = clamp((initial * span) / start, 1, 3);
+    if (
+      Math.abs(next - this.zoom) < 0.025 * this.zoom &&
+      next !== 1 &&
+      next !== 3
+    )
+      return;
+    this.zoom = next;
+    this.offset = {
+      x: clamp(center.x - focus.x * next, 1 - next, DOCK_W * (1 - next)),
+      y: clamp(center.y - focus.y * next, 1 - next, 0),
+    };
+  }
+
+  update(hands, now = performance.now()) {
+    const pinches = hands.filter((hand) => hand.pinching);
+    for (const [slot, grab] of this._grabs) {
+      if (!pinches.some((hand) => hand.slot === slot))
+        this._release(slot, grab);
+    }
+    // A missed frame while spreading over the dock must not turn the next
+    // pair of pinches into a new grab. Never move the view without both hands.
+    if (this._lostZoom) {
+      if (now - this._lostZoom.time > 350 || hands.length > pinches.length) {
+        this._lostZoom = null;
+      } else if (pinches.length === 2) {
+        this.zoomGesture = this._lostZoom.gesture;
+        this._lostZoom = null;
+      } else return;
+    }
+    if (this.zoomGesture && pinches.length < 2) {
+      if (pinches.length === hands.length)
+        this._lostZoom = { gesture: this.zoomGesture, time: now };
+      this.zoomGesture = null;
+      this._ignoreSlot = pinches[0]?.slot;
+    }
+    // A finger left down after zooming must not latch onto a passing glyph.
+    if (!pinches.some((hand) => hand.slot === this._ignoreSlot))
+      this._ignoreSlot = undefined;
+    if (!this.zoomGesture) {
+      for (const hand of pinches) {
+        const grab = this._grabs.get(hand.slot);
+        if (grab) this._drag(hand, grab);
+        else if (hand.slot !== this._ignoreSlot) this._tryGrab(hand);
       }
     }
+    if (pinches.length === 2 && !this._grabs.size)
+      this._zoom(pinches[0].pinch, pinches[1].pinch);
+  }
 
-    // Hands that vanished mid-pinch drop their glyph.
-    for (const [handed, grab] of this._grabs) {
-      if (!seenHands.has(handed)) this._release(handed, grab);
-    }
+  // Rendering and hit testing must agree about what's in the visible table.
+  visiblePosition(glyph) {
+    const point = this.project(glyph);
+    if (
+      glyph.held ||
+      (point.x >= DOCK_W && point.x <= 1 && point.y >= 0 && point.y <= 1)
+    )
+      return point;
+    return null;
   }
 
   _tryGrab(hand) {
     const p = hand.pinch;
-    const anchor = hand.landmarks?.[0] ?? hand.palm ?? p;
-
-    // Nearest live glyph within reach wins…
-    let best = null,
-      bd = GRAB_RADIUS;
-    for (const g of this.glyphs) {
-      if (g.held) continue;
-      const d = this._distance(g, p);
-      if (d < bd) {
-        bd = d;
-        best = g;
-      }
-    }
-    if (best) {
-      best.held = true;
-      this._grabs.set(hand.slot, {
-        glyph: best,
-        lastRoll: hand.roll,
-        lastAnchor: anchor,
-      });
-      return;
-    }
-
-    // …otherwise try to pluck a seed from the dock.
-    if (p.x < DOCK_W + GRAB_RADIUS / 2) {
-      const slots = this.dockSlots();
-      const seed = slots.reduce((best, s) =>
-        this._distance(s, p) < this._distance(best, p) ? s : best,
+    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+    let glyph;
+    if (p.x < DOCK_W) {
+      // Give each seed its entire row, even on a very wide camera.
+      const row = Math.min(
+        DOCK_SLOTS.length - 1,
+        Math.floor(p.y * DOCK_SLOTS.length),
       );
-      if (this._distance(seed, p) < GRAB_RADIUS) {
-        // Each glyph controls one shared effect. Reuse its existing glyph so
-        // duplicate controls cannot fight over the same sound or grow forever.
-        let g = this.glyphs.find((g) => g.type === seed.type);
-        if (g?.held) return;
-        if (!g) {
-          g = {
-            id: this._nextId++,
-            type: seed.type,
-            x: p.x,
-            y: p.y,
-            level: 0.6,
-            held: false,
-            birth: performance.now(),
-          };
-          this.glyphs.push(g);
+      const { type } = DOCK_SLOTS[row];
+      glyph = this.glyphs.find((g) => g.type === type);
+      if (glyph?.held) return;
+      if (!glyph) {
+        glyph = {
+          id: this._nextId++,
+          type,
+          level: 0.6,
+          birth: performance.now(),
+        };
+        this.glyphs.push(glyph);
+      }
+      Object.assign(glyph, this._unproject(p));
+    } else {
+      let nearest = GRAB_RADIUS * Math.sqrt(this.zoom);
+      for (const candidate of this.glyphs) {
+        if (candidate.held) continue;
+        const point = this.visiblePosition(candidate);
+        if (!point) continue;
+        const distance = this._distance(point, p);
+        if (distance < nearest) {
+          nearest = distance;
+          glyph = candidate;
         }
-        g.x = p.x;
-        g.y = p.y;
-        g.held = true;
-        this._grabs.set(hand.slot, {
-          glyph: g,
-          lastRoll: hand.roll,
-          lastAnchor: anchor,
-        });
       }
     }
+    if (!glyph) return;
+    glyph.held = true;
+    this._grabs.set(hand.slot, {
+      glyph,
+      lastRoll: hand.roll,
+      lastAnchor: hand.landmarks?.[0] ?? hand.palm ?? p,
+    });
   }
 
   _drag(hand, grab) {
@@ -200,8 +263,14 @@ export class Table {
 
     // Translation follows the wrist. Rotating around it naturally moves the
     // fingertips; that movement must not drag the glyph or disable its dial.
-    g.x = clamp(g.x + anchor.x - grab.lastAnchor.x, 0, 1);
-    g.y = clamp(g.y + anchor.y - grab.lastAnchor.y, 0, 1);
+    const screen = this.project(g);
+    Object.assign(
+      g,
+      this._unproject({
+        x: clamp(screen.x + anchor.x - grab.lastAnchor.x, 0, 1),
+        y: clamp(screen.y + anchor.y - grab.lastAnchor.y, 0, 1),
+      }),
+    );
 
     // Twist-to-dial: only when the hand is roughly stationary, so dragging
     // across the table doesn't accidentally crank the level.
@@ -229,7 +298,7 @@ export class Table {
     const g = grab.glyph;
     g.held = false;
     // Dropped back into the dock: dissolve.
-    if (g.x < DOCK_W) {
+    if (this.project(g).x < DOCK_W) {
       this.glyphs = this.glyphs.filter((o) => o.id !== g.id);
       g.dissolved = true;
     }

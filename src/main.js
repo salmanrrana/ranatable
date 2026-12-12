@@ -5,6 +5,8 @@ import { Table, DOCK_W } from './table.js';
 import { Renderer } from './render.js';
 import { SOUNDS } from './sounds.js';
 
+const instrument = document.getElementById('instrument');
+const resetBtn = document.getElementById('reset');
 const video = document.getElementById('video');
 const overlay = document.getElementById('overlay');
 const startBtn = document.getElementById('start');
@@ -32,12 +34,26 @@ for (const sound of SOUNDS) {
   soundSelect.add(option);
 }
 soundSelect.addEventListener('change', () => audio.setSound(soundSelect.value));
+// Keep the whole camera frame playable even when camera and screen orientations differ.
 function resize() {
-  table.resize(innerWidth, innerHeight);
-  hands.gestures.reset();
+  if (!video.videoWidth || !video.videoHeight) return;
+  const scale = Math.min(
+    innerWidth / video.videoWidth,
+    innerHeight / video.videoHeight,
+  );
+  const width = video.videoWidth * scale;
+  const height = video.videoHeight * scale;
+  instrument.style.width = width + 'px';
+  instrument.style.height = height + 'px';
+  table.resize(width, height);
+  renderer.resize(width, height);
 }
+video.addEventListener('resize', resize);
+resetBtn.addEventListener('click', () => {
+  table.resetZoom();
+  resetBtn.hidden = true;
+});
 addEventListener('resize', resize);
-resize();
 
 startBtn.addEventListener('click', async () => {
   startBtn.disabled = true;
@@ -48,11 +64,12 @@ startBtn.addEventListener('click', async () => {
     // Unlock audio directly from the click; request camera only after that.
     await audio.start();
     startBtn.textContent = 'OPENING CAMERA…';
+    const portrait = innerHeight > innerWidth;
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: 960 },
-        height: { ideal: 540 },
-        frameRate: { ideal: 30, max: 30 },
+        width: { ideal: portrait ? 720 : 1280 },
+        height: { ideal: portrait ? 1280 : 720 },
+        frameRate: { ideal: 30 },
         facingMode: 'user',
       },
       audio: false,
@@ -72,6 +89,7 @@ startBtn.addEventListener('click', async () => {
       );
     }
     await video.play();
+    resize();
     startBtn.textContent = 'FINDING HANDS…';
     await hands.init();
     sessionActive = true;
@@ -94,6 +112,7 @@ async function stopSession() {
   cancelAnimationFrame(frameId);
   hands.dispose();
   table.update([]);
+  table.resetZoom();
   video.pause();
   video.srcObject?.getTracks().forEach((track) => track.stop());
   video.srcObject = null;
@@ -213,6 +232,7 @@ function loop(now) {
 
 function updateInstrument() {
   table.update(hands.hands);
+  resetBtn.hidden = table.zoom === 1;
   const activeTypes = new Set();
   for (const g of table.glyphs) {
     activeTypes.add(g.type);
@@ -234,9 +254,11 @@ function updateInstrument() {
   audio.setLead(voiceFrom(free[0]));
   audio.setHarmony(voiceFrom(free[1]));
   soundSelect.value = audio.sound.id;
-  const text = hands.hands.length
-    ? `${hands.hands.length === 1 ? '1 hand' : '2 hands'} in view`
-    : 'Show an open hand · keep your whole hand in view';
+  const text = table.zoomGesture
+    ? 'Zoom · spread or bring hands together'
+    : hands.hands.length
+      ? `${hands.hands.length === 1 ? '1 hand' : '2 hands'} in view`
+      : 'Show an open hand · move closer in even light';
   if (status.textContent !== text) status.textContent = text;
 }
 
