@@ -1,12 +1,11 @@
 // Camera -> worker -> gestures -> table -> audio. Drawing has its own budget.
 import { Hands } from './hands.js';
 import { RanaAudio } from './audio.js';
-import { Table, DOCK_W } from './table.js';
+import { Table, DOCK_W, GLYPH_TYPES } from './table.js';
 import { Renderer } from './render.js';
 import { SOUNDS } from './sounds.js';
 
 const instrument = document.getElementById('instrument');
-const resetBtn = document.getElementById('reset');
 const video = document.getElementById('video');
 const overlay = document.getElementById('overlay');
 const startBtn = document.getElementById('start');
@@ -33,7 +32,21 @@ for (const sound of SOUNDS) {
   option.title = sound.description;
   soundSelect.add(option);
 }
-soundSelect.addEventListener('change', () => audio.setSound(soundSelect.value));
+soundSelect.addEventListener('change', () => {
+  audio.setSound(soundSelect.value);
+  audio.audition('sound');
+});
+const volume = document.getElementById('volume');
+const vibrance = document.getElementById('vibrance');
+volume.value = audio.volume * 100;
+vibrance.value = audio.vibrance * 100;
+volume.addEventListener('input', () =>
+  audio.setVolume(volume.valueAsNumber / 100),
+);
+vibrance.addEventListener('input', () =>
+  audio.setVibrance(vibrance.valueAsNumber / 100),
+);
+
 // Keep the whole camera frame playable even when camera and screen orientations differ.
 function resize() {
   if (!video.videoWidth || !video.videoHeight) return;
@@ -49,10 +62,6 @@ function resize() {
   renderer.resize(width, height);
 }
 video.addEventListener('resize', resize);
-resetBtn.addEventListener('click', () => {
-  table.resetZoom();
-  resetBtn.hidden = true;
-});
 addEventListener('resize', resize);
 
 startBtn.addEventListener('click', async () => {
@@ -67,8 +76,8 @@ startBtn.addEventListener('click', async () => {
     const portrait = innerHeight > innerWidth;
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: {
-        width: { ideal: portrait ? 720 : 1280 },
-        height: { ideal: portrait ? 1280 : 720 },
+        width: { ideal: portrait ? 480 : 854 },
+        height: { ideal: portrait ? 854 : 480 },
         frameRate: { ideal: 30 },
         facingMode: 'user',
       },
@@ -111,8 +120,7 @@ async function stopSession() {
   running = sessionActive = false;
   cancelAnimationFrame(frameId);
   hands.dispose();
-  table.update([]);
-  table.resetZoom();
+  table.releaseAll();
   video.pause();
   video.srcObject?.getTracks().forEach((track) => track.stop());
   video.srcObject = null;
@@ -148,7 +156,7 @@ async function pauseSession() {
   running = false;
   cancelAnimationFrame(frameId);
   hands.pause(true);
-  table.update([]);
+  table.releaseAll();
   video.pause();
   video.srcObject?.getVideoTracks().forEach((track) => {
     track.enabled = false;
@@ -207,7 +215,7 @@ function loop(now) {
   try {
     hands.update(video, now);
     // Gestures and audio change only when a new camera result arrives.
-    if (lastHands !== hands.hands) {
+    if (lastHands !== hands.hands || now >= table.nextRelease) {
       lastHands = hands.hands;
       updateInstrument();
     }
@@ -231,8 +239,7 @@ function loop(now) {
 }
 
 function updateInstrument() {
-  table.update(hands.hands);
-  resetBtn.hidden = table.zoom === 1;
+  const picked = table.update(hands.hands);
   const activeTypes = new Set();
   for (const g of table.glyphs) {
     activeTypes.add(g.type);
@@ -248,17 +255,29 @@ function updateInstrument() {
       audio.setGlyph(type, { x: 0.5, y: 0.5, level: 0, active: false });
   }
   lastActive = activeTypes;
+  if (picked.length) audio.audition(picked[0].type);
   const free = hands.hands
     .filter((hand) => !hand.pinching)
     .sort((a, b) => b.palm.x - a.palm.x);
   audio.setLead(voiceFrom(free[0]));
   audio.setHarmony(voiceFrom(free[1]));
   soundSelect.value = audio.sound.id;
-  const text = table.zoomGesture
-    ? 'Zoom · spread or bring hands together'
-    : hands.hands.length
-      ? `${hands.hands.length === 1 ? '1 hand' : '2 hands'} in view`
-      : 'Show an open hand · move closer in even light';
+  const held = table.glyphs.find((g) => g.held);
+  const aiming = hands.hands
+    .map((hand) => table.target(hand.slot))
+    .find(Boolean);
+  const sound = GLYPH_TYPES.find(
+    (spec) => spec.type === (held ?? aiming)?.type,
+  );
+  const text = held
+    ? held.x < DOCK_W
+      ? sound.label + ' · pull right onto the table'
+      : sound.label + ' · open fingers to place'
+    : aiming
+      ? aiming.label + ' · pinch thumb and index to grab'
+      : hands.hands.length
+        ? `${hands.hands.length === 1 ? '1 hand' : '2 hands'} in view`
+        : 'Show an open hand · move closer in even light';
   if (status.textContent !== text) status.textContent = text;
 }
 

@@ -52,13 +52,9 @@ export class Renderer {
     ctx.clearRect(0, 0, this.w, this.h);
 
     this._aurora(ctx, t, leadActive);
-    this._dock(ctx, t, table);
-    if (table.zoomGesture || table.zoom > 1) this._scaleMarks(ctx, table);
-    for (const g of table.glyphs) {
-      const point = table.visiblePosition(g);
-      if (point) this._glyph(ctx, g, t, point, table.zoom);
-    }
-    if (table.zoomGesture) this._zoomGuide(ctx, hands, table.zoom);
+    const aimed = new Set(hands.map((h) => table.target(h.slot)));
+    this._dock(ctx, t, table, aimed);
+    for (const g of table.glyphs) this._glyph(ctx, g, t, aimed.has(g));
     for (const hand of hands) this._hand(ctx, hand, t);
     this._particles(ctx);
     this._hud(ctx, modeName, soundName);
@@ -84,7 +80,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  _dock(ctx, t, table) {
+  _dock(ctx, t, table, aimed) {
     const w = this.w,
       h = this.h;
     const dw = DOCK_W * w;
@@ -109,63 +105,33 @@ export class Renderer {
         y = s.y * h;
       const pulse = 1 + Math.sin(t * 1.4 + s.y * 9) * 0.06;
       const radius = Math.min(20, dw * 0.32, (h / GLYPH_TYPES.length) * 0.28);
-      this._sigil(ctx, x, y, radius * pulse, s, 0.75);
+      const selected = aimed.has(s);
+      if (selected) {
+        ctx.fillStyle = 'hsla(' + s.hue + ',80%,65%,.24)';
+        ctx.fillRect(0, y - 0.04 * h, dw, 0.08 * h);
+        ctx.strokeStyle = '#fff4bd';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 4, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+      this._sigil(ctx, x, y, radius * pulse, s, selected ? 1 : 0.8);
       ctx.fillStyle = 'rgba(216, 210, 247, 0.9)';
       ctx.font = '10px Palatino, serif';
       ctx.textAlign = 'center';
-      if (h >= 460) ctx.fillText(s.label, x, y + radius + 13, dw - 4);
+      if (h >= 480) ctx.fillText(s.label, x, y + radius + 13, dw * 0.72);
     }
     ctx.restore();
   }
 
-  // Give the eye a scale reference even before the first glyph is placed.
-  _scaleMarks(ctx, table) {
-    const spacing = Math.max(32, Math.min(this.w, this.h) / 10) * table.zoom;
-    const x0 = (DOCK_W * table.zoom + table.offset.x) * this.w;
-    const y0 = table.offset.y * this.h;
-    ctx.save();
-    ctx.fillStyle = 'rgba(231, 215, 255, 0.4)';
-    for (let x = x0; x < this.w; x += spacing) {
-      if (x <= DOCK_W * this.w) continue;
-      for (let y = y0; y < this.h; y += spacing)
-        ctx.fillRect(x - 1, y - 1, 2, 2);
-    }
-    ctx.restore();
-  }
-
-  _zoomGuide(ctx, hands, zoom) {
-    const [a, b] = hands.map((hand) => hand.pinch);
-    if (!b) return;
-    const x = ((a.x + b.x) * this.w) / 2,
-      y = ((a.y + b.y) * this.h) / 2;
-    ctx.save();
-    ctx.strokeStyle = '#efe2ff';
-    ctx.setLineDash([3, 6]);
-    ctx.beginPath();
-    ctx.moveTo(a.x * this.w, a.y * this.h);
-    ctx.lineTo(b.x * this.w, b.y * this.h);
-    ctx.stroke();
-    ctx.fillStyle = '#161027';
-    ctx.beginPath();
-    ctx.roundRect(x - 32, y - 14, 64, 28, 14);
-    ctx.fill();
-    ctx.font = '15px Palatino, serif';
-    ctx.fillStyle = '#fff4cc';
-    ctx.textAlign = 'center';
-    ctx.fillText(zoom.toFixed(2) + '×', x, y + 5);
-    ctx.restore();
-  }
-
-  _glyph(ctx, g, t, point, zoom) {
+  _glyph(ctx, g, t, aimed) {
     const spec = TYPE_BY_NAME[g.type];
-    const x = point.x * this.w,
-      y = point.y * this.h;
+    const x = g.x * this.w,
+      y = g.y * this.h;
     const age = (performance.now() - (g.birth ?? 0)) / 1000;
-    const born = Math.min(1, age * 2.5);
+    const born = this.reducedMotion ? 1 : Math.min(1, 0.65 + age * 3);
     const r =
-      Math.min(26 + g.level * 14, Math.min(this.w, this.h) * 0.06) *
-      born *
-      Math.sqrt(zoom);
+      Math.min(26 + g.level * 14, Math.min(this.w, this.h) * 0.06) * born;
 
     ctx.save();
 
@@ -203,16 +169,25 @@ export class Renderer {
       ctx.stroke();
     }
 
-    this._sigil(ctx, x, y, r, spec, g.held ? 1 : 0.85);
+    if (aimed) {
+      ctx.beginPath();
+      ctx.arc(x, y, r + 13, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fff4bd';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    this._sigil(ctx, x, y, r, spec, g.held || aimed ? 1 : 0.85);
 
     if (g.held) {
       ctx.fillStyle = 'rgba(232, 228, 255, 0.85)';
       ctx.font = 'italic 11px Palatino, serif';
       ctx.textAlign = 'center';
       ctx.fillText(
-        spec.desc + '  ·  twist to dial  ' + Math.round(g.level * 100) + '%',
-        x,
-        y - r - 18,
+        g.type === 'sound' || g.type === 'tonality'
+          ? 'Slide sideways to choose'
+          : 'Twist · ' + Math.round(g.level * 100) + '%',
+        Math.min(this.w - 60, Math.max(x, 60)),
+        Math.max(14, y - r - 18),
       );
     }
     ctx.restore();
@@ -289,7 +264,7 @@ export class Renderer {
     }
 
     // Show where a pinch will land as the fingertips approach.
-    if (!hand.pinching && hand.gesture !== 'fist' && hand.pinchStrength > 0) {
+    if (!hand.pinching && hand.gesture !== 'fist') {
       ctx.beginPath();
       ctx.arc(
         hand.pinch.x * w,

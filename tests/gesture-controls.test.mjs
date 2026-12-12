@@ -152,3 +152,22 @@ test('turning around a stationary wrist adjusts the dial even though the pinch p
   );
   assert.equal(glyph.x, 0.5, 'turning the dial should not drag the glyph');
 });
+
+test('an angled pinch survives depth noise and a missing detection, then releases', () => {
+  const pose = poses.find((p) => p.name === 'hands');
+  const lm = structuredClone(pose.result.landmarks[0]);
+  const g = new Gestures();
+  const scale = Math.hypot(
+    lm[0].x - lm[9].x,
+    ((lm[0].y - lm[9].y) * pose.videoHeight) / pose.videoWidth,
+    lm[0].z - lm[9].z,
+  );
+  function frame(x, z, time) {
+    lm[4] = { ...lm[8], x: lm[8].x + x * scale, z: lm[8].z + z * scale };
+    return g.read({ landmarks: [lm] }, pose, time)[0].pinching;
+  }
+  assert.equal(frame(0.3, 0.37, 0), true);
+  assert.deepEqual(g.read({ landmarks: [] }, pose, 40), []);
+  assert.equal(frame(0.47, 0.18, 80), true);
+  assert.equal(frame(0.79, 0.08, 120), false);
+});

@@ -691,7 +691,7 @@ test(
 );
 
 test(
-  'camera transfer failures recover into a playable, zoomable table',
+  'camera transfer failures recover and a dock pinch places a playing pulse',
   { timeout: 20000 },
   async () => {
     const context = await browser.newContext({
@@ -706,7 +706,7 @@ test(
         ),
       );
       const { result } = poses.find((pose) => pose.name === 'hands');
-      // Replay two pinches on the page after the worker's bitmap path fails.
+      // Drive the playing screen through actual gesture recognition after transfer fails.
       await context.route('**/@mediapipe/**', (route) =>
         route.fulfill({
           contentType: 'text/javascript',
@@ -715,15 +715,11 @@ test(
       export const HandLandmarker = {createFromOptions: async () => ({
         detectForVideo(video) {
           if (!(video instanceof HTMLVideoElement)) throw Error('expected camera video');
-          if (!window.span) return {landmarks:[]};
-          const landmarks = ${JSON.stringify(result.landmarks)}.map((hand,i) => {
-            const x = 0.5 + (i ? -1 : 1) * window.span / 2;
-            const shift = x - hand[8].x;
-            const points = hand.map(p => ({...p, x:p.x + shift}));
-            points[4] = points[8];
-            return points;
-          });
-          return {landmarks};
+          if (!window.cursor) return {landmarks:[]};
+          const source = ${JSON.stringify(result.landmarks[0])};
+          const points = source.map(p => ({...p, x:p.x+1-window.cursor-source[8].x, y:p.y+.20-source[8].y}));
+          points[4] = points[8];
+          return {landmarks:[points]};
         },
         close() {}
       })};`,
@@ -737,11 +733,13 @@ test(
           window.failures++;
           throw Error('camera transfer unavailable');
         };
-        window.span = 0.3;
+        window.cursor = 0.16;
       });
       await page.click('#start');
       await page.waitForFunction(() =>
-        document.querySelector('#status').textContent.startsWith('Zoom'),
+        document
+          .querySelector('#status')
+          .textContent.startsWith('PULSE · pull'),
       );
       assert.equal(await page.evaluate(() => window.failures), 3);
       const aligned = await page.evaluate(() => {
@@ -756,20 +754,99 @@ test(
         );
       });
       assert.ok(aligned);
-      await page.evaluate(() => (window.span = 0.6));
-      const reset = page.getByRole('button', { name: 'Reset zoom' });
-      await reset.waitFor();
-      await page.evaluate(() => (window.span = 0));
+      await page.evaluate(() => (window.cursor = 0.46));
+      await page.waitForFunction(() =>
+        document
+          .querySelector('#status')
+          .textContent.startsWith('PULSE · open'),
+      );
+      await page.evaluate(() => (window.cursor = 0));
       await page.waitForFunction(() =>
         document
           .querySelector('#status')
           .textContent.startsWith('Show an open hand'),
       );
-      await reset.click();
-      assert.ok(await reset.isHidden());
+      assert.equal(
+        await page.evaluate(() => Tone.getTransport().state),
+        'started',
+      );
+      const levels = await page.evaluate(async () => {
+        const wave = new Tone.Waveform(4096);
+        Tone.getDestination().connect(wave);
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        async function peak() {
+          let max = 0;
+          for (let i = 0; i < 10; i++) {
+            await wait(60);
+            max = Math.max(max, ...wave.getValue().map(Math.abs));
+          }
+          return max;
+        }
+        const audible = await peak();
+        const volume = document.getElementById('volume');
+        volume.value = 0;
+        volume.dispatchEvent(new Event('input'));
+        await wait(300);
+        const muted = await peak();
+        wave.dispose();
+        return { audible, muted };
+      });
+      assert.ok(
+        levels.audible > 0.04 && levels.audible < 1,
+        JSON.stringify(levels),
+      );
+      assert.equal(levels.muted, 0);
       assert.ok(await page.locator('#err').isHidden());
     } finally {
       await context.close();
+    }
+  },
+);
+
+test(
+  'an effect previews without a hand voice and vibrance changes the sound independently of volume',
+  { timeout: 15000 },
+  async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin);
+      const metrics = await page.evaluate(async () => {
+        const { RanaAudio } = await import('/src/audio.js');
+        const audio = new RanaAudio();
+        await audio.start();
+        const waveform = new Tone.Waveform(4096);
+        audio.output.connect(waveform);
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        audio.setGlyph('echo', { x: 0.3, y: 0.4, level: 0.7, active: true });
+        audio.audition('echo');
+        await wait(220);
+        const preview = Math.max(...waveform.getValue().map(Math.abs));
+        audio.setGlyph('echo', { x: 0.3, y: 0.4, level: 0, active: false });
+        audio.setLead({ x: 0.5, y: 0.1, active: true, openness: 1 });
+        const brightness = async (value) => {
+          audio.setVibrance(value);
+          await wait(550);
+          const wave = waveform.getValue();
+          let energy = 0,
+            change = 0;
+          for (let i = 1; i < wave.length; i++) {
+            energy += wave[i] ** 2;
+            change += (wave[i] - wave[i - 1]) ** 2;
+          }
+          return change / energy;
+        };
+        const dark = await brightness(0);
+        const bright = await brightness(1);
+        const volume = audio.output.gain.value;
+        waveform.dispose();
+        audio.dispose();
+        return { preview, dark, bright, volume };
+      });
+      assert.ok(metrics.preview > 0.02, JSON.stringify(metrics));
+      assert.ok(metrics.bright > metrics.dark * 1.25, JSON.stringify(metrics));
+      assert.ok(Math.abs(metrics.volume - 0.8) < 0.01);
+    } finally {
+      await page.close();
     }
   },
 );

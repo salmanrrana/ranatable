@@ -29,18 +29,20 @@ Headphones recommended. Everything runs on-device — no video ever leaves your 
 | **Pinch a glyph in the left dock, drag it out** | A live glyph is born on the table.                                                                            |
 | **Pinch + drag a placed glyph**                 | Reposition it — _where_ it sits on the table shapes its sound (e.g. Echo: x = delay time, y = feedback).      |
 | **Pinch a glyph and twist your wrist**          | The dial. Clockwise = turn it up, counter-clockwise = down. The glowing ring shows the level.                 |
-| **Pinch empty space with both hands**           | Spread your hands to zoom in (up to 3×). Bring them together to zoom out.                                     |
 | **Drag a glyph back into the dock**             | It dissolves.                                                                                                 |
 
-The label beside each hand shows **OPEN**, **PINCH**, **FIST**, or **REST**.
-A closed fist releases a glyph; it cannot grab one. To turn a dial, keep your
-wrist in place and rotate your hand. Moving the wrist drags the glyph.
+Aim the gold ring between your thumb and index finger at a sound on the left.
+When the row lights up, pinch, pull to the right and open your fingers to place
+it. A closed fist releases the sound. To adjust its level, pinch the object and
+turn your hand around a stationary wrist. Sound and Tonality are selectors, so
+move them sideways to change the palette or mode.
 
-To zoom, touch each thumb to its index finger away from glyphs and the dock.
-The dotted line connects the two pinches and shows the magnification. Zoom
-centers on the starting midpoint. Release to keep the view or use **Reset zoom**
-to see the whole table again. The dock stays put and zoom leaves the sound
-settings alone.
+**Drone** and **Pulse** play on their own. The other objects play a short preview
+when grabbed, then shape the music. Place an effect and open your hand over the
+table to hear it on the hand voice.
+
+**Volume** adjusts the whole instrument down to silence. **Vibrance** changes
+brightness and harmonic richness. Both controls work while you play.
 
 ## Sound palettes
 
@@ -48,7 +50,7 @@ Use the **Sound** menu while playing, or move the **Sound** glyph horizontally:
 
 | Sound      | Character                             |
 | ---------- | ------------------------------------- |
-| **Aether** | Airy, slowly blooming tones.          |
+| **Aether** | Airy, blooming tones.                 |
 | **Velvet** | Warm, rounded reeds and strings.      |
 | **Glass**  | Crystalline bells and bright mallets. |
 | **Ember**  | Smoky, resonant brass.                |
@@ -59,8 +61,9 @@ higher. This keeps the low end audible without the old sub-bass rumble.
 
 **Pause** rests the sound, camera frames, and drawing. Switching tabs pauses
 automatically; press **Resume** when you return. For steady tracking, light your
-hands evenly and keep your whole hand in view. Brief tracking loss releases
-notes and grabs instead of leaving a phantom hand playing.
+hands evenly and keep your whole hand in view. When a hand disappears, its voice releases immediately. A held object stays
+still for 210–500 ms, depending on detection speed, so a missed frame
+doesn’t interrupt a drag. Opening the fingers releases it immediately.
 
 The table fits the whole camera image, so you can see both hands even if the
 camera and screen have different orientations. If you see no hand guide,
@@ -124,7 +127,7 @@ and mobile screenshots under `test-results/` (gitignored). Set `CHROMIUM_PATH`
 if you want to use an existing Chromium installation, or `WEBKIT_PATH` for WebKit.
 WebKit runs the real model even when only the page supports WebGL 2.
 A separate test simulates failed camera frame transfers, then checks that
-two pinches can zoom the table and that the reset button works.
+a pinch can pull Pulse onto the table and the master volume can mute it.
 
 The gesture checks include recorded model outputs from public MediaPipe hand
 images (source URLs are stored with the fixtures), plus pinch/release and wrist

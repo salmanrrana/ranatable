@@ -156,7 +156,7 @@ test('slow clockwise twists accumulate and raise the dial without drag changing 
   const afterTwist = table.glyphs[0].level;
   grab(table, 0.7, 0.6, 0.8);
   assert.equal(table.glyphs[0].level, afterTwist);
-  table.update([]);
+  table.releaseAll();
   assert.equal(table.glyphs[0].held, false);
 });
 
@@ -166,11 +166,11 @@ test('dock grabs select the closest seed and reuse each shared effect', () => {
   grab(table, seed.x, seed.y - 0.025);
   assert.equal(table.glyphs[0].type, seed.type);
   grab(table, 0.5, 0.5);
-  table.update([]);
+  table.releaseAll();
   grab(table, seed.x, seed.y);
   assert.equal(table.glyphs.length, 1);
   grab(table, seed.x, seed.y);
-  table.update([]);
+  table.releaseAll();
   assert.equal(table.glyphs.length, 0);
 });
 
@@ -181,70 +181,59 @@ const pinchAt = (slot, x, y = 0.5) => ({
   roll: 0,
 });
 
-test('two free pinches zoom around their midpoint without moving the sound controls', () => {
+test('the highlighted dock sound follows a pinch through a missed frame', () => {
   const table = new Table();
-  const glyph = { type: 'echo', x: 0.56, y: 0.65, level: 0.4 };
-  table.glyphs.push(glyph);
-  const spread = (r) =>
-    table.update([pinchAt(0, 0.56 - r), pinchAt(1, 0.56 + r)]);
-  spread(0.15);
-  spread(0.151);
-  assert.equal(table.zoom, 1);
-  spread(0.3);
-  assert.ok(Math.abs(table.zoom - 2) < 0.001);
-  const position = table.project(glyph);
-  assert.ok(Math.abs(position.y - 0.8) < 0.001);
-  assert.deepEqual(glyph, { type: 'echo', x: 0.56, y: 0.65, level: 0.4 });
-  table.update([
-    { slot: 0, pinching: false },
-    pinchAt(1, position.x, position.y),
-  ]);
-  assert.ok(!glyph.held, 'lifting just one pinch must not grab');
-  table.update([]);
-  grab(table, position.x, position.y);
-  assert.ok(glyph.held);
-  grab(table, position.x + 0.1, position.y);
-  assert.ok(Math.abs(glyph.x - 0.61) < 0.001);
-  grab(table, 0.04, position.y);
-  table.update([]);
-  assert.equal(table.glyphs.length, 0, 'the dock remains at the left edge');
+  const seed = table.dockSlots()[1];
+  const pinch = (x) => pinchAt(0, x, seed.y);
+  table.update([pinch(0.16)], 0);
+  assert.equal(table.glyphs[0]?.type, 'pulse');
+  table.update([pinch(0.29)], 35);
+  table.update([], 70);
+  table.update([pinch(0.4)], 105);
+  table.update([pinch(0.55)], 140);
+  const [pulse] = table.glyphs;
+  assert.equal(pulse.held, true);
+  assert.ok(Math.abs(pulse.x - 0.55) < 0.02);
+  table.update([{ ...pinch(0.6), pinching: false }], 175);
+  assert.equal(pulse.held, false);
 });
 
-test('zoom stays bounded, is reversible, and yields to a dock pinch', () => {
+test('a drag can move with the pinch even when the wrist stays put', () => {
   const table = new Table();
-  table.resize(390, 844);
-  const span = (r) =>
-    table.update([pinchAt(1, 0.55, 0.5 - r), pinchAt(0, 0.55, 0.5 + r)]);
-  span(0.1);
-  span(0.45);
-  assert.equal(table.zoom, 3);
-  span(0.08);
-  assert.equal(table.zoom, 1);
-  span(0.2);
-  table.update([
-    { slot: 0, pinching: false },
-    { slot: 1, pinching: false },
-  ]);
   const seed = table.dockSlots()[2];
-  table.update([pinchAt(0, seed.x, seed.y), pinchAt(1, 0.6)]);
-  table.update([pinchAt(0, 0.4, seed.y), pinchAt(1, 0.8)]);
-  assert.equal(table.glyphs[0].held, true);
-  assert.ok(Math.abs(table.project(table.glyphs[0]).x - 0.4) < 0.001);
-  table.update([]);
-  table.resetZoom();
-  assert.equal(table.zoom, 1);
-  assert.equal(table.project(table.glyphs[0]).x, table.glyphs[0].x);
+  const hold = (x) => ({
+    ...pinchAt(0, x, seed.y),
+    landmarks: [{ x: 0.22, y: 0.55 }],
+  });
+  table.update([hold(seed.x)], 0);
+  table.update([hold(0.32)], 40);
+  assert.ok(table.glyphs[0].x > 0.3);
+  table.update([], 80);
+  table.update([], 400);
+  assert.equal(table.glyphs[0].held, false);
 });
 
-test('a brief detection gap during zoom cannot pluck a seed at the edge', () => {
+test('hovering the dock selects the same row while the fingertips close', () => {
   const table = new Table();
-  table.update([pinchAt(0, 0.3), pinchAt(1, 0.7)], 0);
-  table.update([pinchAt(0, 0.2), pinchAt(1, 0.8)], 50);
-  table.update([], 90);
-  table.update([pinchAt(0, 0.1), pinchAt(1, 0.9)], 150);
-  assert.equal(table.glyphs.length, 0);
-  assert.ok(Math.abs(table.zoom - 2) < 0.001);
-  table.update([], 200);
-  table.update([pinchAt(0, 0.1), pinchAt(1, 0.9)], 1400);
-  assert.equal(table.glyphs.length, 1);
+  const seed = table.dockSlots()[4];
+  table.update(
+    [{ ...pinchAt(0, 0.16, seed.y), pinching: false, gesture: 'open' }],
+    0,
+  );
+  assert.equal(table.target(0)?.type, seed.type);
+  table.update([pinchAt(0, 0.18, seed.y + 0.045)], 33);
+  assert.equal(table.glyphs[0].type, seed.type);
+});
+
+test('a slow detector gets a full frame to find a missing hand again', () => {
+  const table = new Table();
+  table.update([pinchAt(0, 0.15)], 0);
+  table.update([pinchAt(0, 0.32)], 260);
+  table.update([], 540);
+  table.update([pinchAt(0, 0.46)], 820);
+  assert.equal(table.glyphs[0].held, true);
+  assert.equal(table.glyphs[0].x, 0.46);
+  table.update([], 1060);
+  table.update([], 1700);
+  assert.equal(table.glyphs[0].held, false);
 });

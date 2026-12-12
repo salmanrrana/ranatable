@@ -1,13 +1,17 @@
 // Measure contact relative to the palm. Opening the pinch takes more
 // movement than closing it, so small depth fluctuations don't drop grabs.
 const PINCH_ON = 0.42;
-const PINCH_OFF = 0.58;
+const PINCH_OFF = 0.62;
 const EXT_ON = 1.14;
 const EXT_OFF = 1.02;
 export const STALE_HAND_MS = 250;
-function distance(a, b) {
+function distance(a, b, depthWeight = 1) {
   const depth = a.z - b.z;
-  return Math.hypot(a.x - b.x, a.y - b.y, Number.isFinite(depth) ? depth : 0);
+  return Math.hypot(
+    a.x - b.x,
+    a.y - b.y,
+    Number.isFinite(depth) ? depth * depthWeight : 0,
+  );
 }
 
 export class Gestures {
@@ -74,9 +78,17 @@ export class Gestures {
         distance(geometry[8], geometry[5]) > scale * 0.45;
       const openness = fingers.filter(Boolean).length / 4;
       const fist = openness === 0 && !indexOutsidePalm;
-      const pinchRatio = distance(geometry[4], geometry[8]) / scale;
+      // Estimated depth is noisy when one tip covers the other. Give the
+      // camera plane more weight, but reject clearly separated tips.
+      const pinchRatio = distance(geometry[4], geometry[8], 0.65) / scale;
+      const touching =
+        previous?.pinching === true &&
+        pinchRatio < 0.28 &&
+        distance(geometry[8], geometry[12]) > scale * 0.4 &&
+        distance(geometry[8], geometry[5]) > scale * 0.4;
       const pinching =
-        (openness > 0.25 || indexOutsidePalm) &&
+        (openness > 0.25 || indexOutsidePalm || touching) &&
+        Math.abs((geometry[4].z ?? 0) - (geometry[8].z ?? 0)) < 0.75 * scale &&
         pinchRatio < (previous?.pinching ? PINCH_OFF : PINCH_ON);
       // MediaPipe already tracks video over time. Use its latest points
       // directly so grabs and wrist angles share the visible hand position.
@@ -87,9 +99,11 @@ export class Gestures {
         palm.x += points[i].x / 3;
         palm.y += points[i].y / 3;
       }
+      // The line across the knuckles collapses when the palm is edge-on.
+      // Follow the long axis of the palm instead.
       const roll = Math.atan2(
-        (points[17].y - points[5].y) * viewport.videoHeight,
-        (points[17].x - points[5].x) * viewport.videoWidth,
+        (points[9].y - points[0].y) * viewport.videoHeight,
+        (points[9].x - points[0].x) * viewport.videoWidth,
       );
       this.tracks[slot] = {
         wrist: geometry[0],
@@ -120,14 +134,8 @@ export class Gestures {
         landmarks: points,
       };
     });
-    // Retain position briefly to recover identity after occlusion, never to
-    // keep playing or dragging with a missing hand.
-    for (let slot = 0; slot < 2; slot++) {
-      if (!slots.slice(0, found.length).includes(slot) && this.tracks[slot]) {
-        this.tracks[slot].pinching = false;
-        this.tracks[slot].fingers.fill(false);
-      }
-    }
+    // A missed frame reports no hand, but keep its pinch threshold until
+    // the track expires. Otherwise reacquiring a held pinch needs a new squeeze.
     return hands;
   }
 }
