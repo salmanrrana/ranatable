@@ -1,44 +1,95 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RANATABLE — a gestural spectral instrument</title>
-  <meta name="description" content="RANATABLE: a camera-driven instrument. Play notes with your hands like a theremin from another dimension, and place glowing glyphs on the table to sculpt the sound — no mouse, only hands." />
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <video id="video" playsinline muted></video>
-  <canvas id="stage"></canvas>
-
-  <div id="overlay">
-    <div class="overlay-inner">
-      <h1>RANATABLE</h1>
-      <p class="sub">a spectral instrument played entirely with your hands</p>
-      <div class="howto">
-        <p><span>◍</span> Open hand &nbsp;→&nbsp; play. Move left/right for pitch, up/down for glow. Close your fist for silence.</p>
-        <p><span>◍</span> Two hands &nbsp;→&nbsp; lead voice + warm lower harmony.</p>
-        <p><span>◍</span> Pinch a glyph in the dock &nbsp;→&nbsp; pull it onto the table. Where you place it shapes the sound.</p>
-        <p><span>◍</span> Pinch a placed glyph and <em>twist your wrist</em> &nbsp;→&nbsp; turn it up or down.</p>
-        <p><span>◍</span> Drag a glyph back into the dock &nbsp;→&nbsp; it dissolves.</p>
-        <p><span>◍</span> Choose Aether, Velvet, Glass, or Ember with the Sound menu or glyph.</p>
-      </div>
-      <div id="err" role="alert" hidden></div>
-      <button id="start">BEGIN</button>
-      <p class="fine">needs a camera · headphones recommended · everything stays on your device<br />For steady tracking, light your hands evenly and keep fingers in view.</p>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RANATABLE — a gestural spectral instrument</title>
+    <meta
+      name="description"
+      content="RANATABLE: a camera-driven instrument. Play notes with your hands like a theremin from another dimension, and place glowing glyphs on the table to sculpt the sound — no mouse, only hands."
+    />
+    <link rel="stylesheet" href="style.css?v=2" />
+  </head>
+  <body>
+    <div id="instrument">
+      <video id="video" playsinline muted></video>
+      <canvas id="stage"></canvas>
     </div>
-  </div>
 
-  <div id="controls" hidden aria-label="Instrument controls">
-    <label for="sound">Sound</label>
-    <select id="sound"></select>
-    <button id="pause" type="button">Pause</button>
-    <span id="status" role="status">Show an open hand</span>
-  </div>
+    <div id="overlay">
+      <div class="overlay-inner">
+        <h1>RANATABLE</h1>
+        <p class="sub">a spectral instrument played entirely with your hands</p>
+        <div class="howto">
+          <p>
+            <span>◍</span> Open hand &nbsp;→&nbsp; play. Move left/right for
+            pitch, up/down for brightness and volume. Close your fist for
+            silence.
+          </p>
+          <p>
+            <span>◍</span> Two hands &nbsp;→&nbsp; lead voice + warm lower
+            harmony.
+          </p>
+          <p>
+            <span>◍</span> Aim the gold ring at a sound on the left. When it
+            lights up, pinch your thumb and index finger together.
+          </p>
+          <p>
+            <span>◍</span> Pull right, then open your fingers to place it. Pinch
+            again to move it or twist your wrist to change its level.
+          </p>
+          <p>
+            <span>◍</span> Drag a glyph back into the dock &nbsp;→&nbsp; it
+            dissolves.
+          </p>
+          <p>
+            <span>◍</span> Choose Aether, Velvet, Glass, or Ember with the Sound
+            menu or glyph.
+          </p>
+        </div>
+        <div id="err" role="alert" hidden></div>
+        <button id="start">BEGIN</button>
+        <p class="fine">
+          needs a camera · headphones recommended · everything stays on your
+          device<br />For steady tracking, light your hands evenly and keep
+          fingers in view.
+        </p>
+      </div>
+    </div>
 
-  <script defer src="https://cdn.jsdelivr.net/npm/tone@15.0.4/build/Tone.js"
-          integrity="sha384-42gWnBr2Y4rlMy2jxjddYshP4nyV5xDDAi+roXFrK7tUpQlSWw7b/RgK4Qj7ozxW"
-          crossorigin="anonymous"></script>
-  <script type="module" src="src/main.js"></script>
-</body>
+    <div id="controls" hidden aria-label="Instrument controls">
+      <label for="sound">Sound</label>
+      <select id="sound"></select>
+      <button id="pause" type="button">Pause</button>
+      <div class="mix">
+        <label
+          >Volume <input id="volume" type="range" min="0" max="100"
+        /></label>
+        <label
+          >Vibrance <input id="vibrance" type="range" min="0" max="100"
+        /></label>
+      </div>
+      <span id="status" role="status">Show an open hand</span>
+    </div>
+
+    <script
+      defer
+      src="https://cdn.jsdelivr.net/npm/tone@15.0.4/build/Tone.js"
+      integrity="sha384-42gWnBr2Y4rlMy2jxjddYshP4nyV5xDDAi+roXFrK7tUpQlSWw7b/RgK4Qj7ozxW"
+      crossorigin="anonymous"
+    ></script>
+    <!-- Keep the new mixer and drag controls separate from cached pre-mixer modules. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "./src/audio.js": "./src/audio.js?v=2",
+          "./src/sounds.js": "./src/sounds.js?v=2",
+          "./src/table.js": "./src/table.js?v=2",
+          "./src/render.js": "./src/render.js?v=2",
+          "./src/gestures.js": "./src/gestures.js?v=2"
+        }
+      }
+    </script>
+    <script type="module" src="src/main.js?v=2"></script>
+  </body>
 </html>
