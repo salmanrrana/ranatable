@@ -6,6 +6,8 @@
 [[headers]]
   for = "/*"
   [headers.values]
+    # Static module URLs have no content hashes. Revalidate before reuse.
+    Cache-Control = "no-cache"
     # Camera runs on-device; explicitly allow it for this origin only.
     Permissions-Policy = "camera=(self), microphone=()"
     X-Content-Type-Options = "nosniff"

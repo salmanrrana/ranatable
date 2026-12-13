@@ -8,7 +8,7 @@
       name="description"
       content="RANATABLE: a camera-driven instrument. Play notes with your hands like a theremin from another dimension, and place glowing glyphs on the table to sculpt the sound — no mouse, only hands."
     />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=2" />
   </head>
   <body>
     <div id="instrument">
@@ -78,6 +78,18 @@
       integrity="sha384-42gWnBr2Y4rlMy2jxjddYshP4nyV5xDDAi+roXFrK7tUpQlSWw7b/RgK4Qj7ozxW"
       crossorigin="anonymous"
     ></script>
-    <script type="module" src="src/main.js"></script>
+    <!-- Keep the new mixer and drag controls separate from cached pre-mixer modules. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "./src/audio.js": "./src/audio.js?v=2",
+          "./src/sounds.js": "./src/sounds.js?v=2",
+          "./src/table.js": "./src/table.js?v=2",
+          "./src/render.js": "./src/render.js?v=2",
+          "./src/gestures.js": "./src/gestures.js?v=2"
+        }
+      }
+    </script>
+    <script type="module" src="src/main.js?v=2"></script>
   </body>
 </html>

@@ -10,10 +10,11 @@ The sound world lives somewhere between Stars of the Lid, Philip Glass, Steve Re
 
 **Live:** https://screenpowers.netlify.app
 
-Or serve the folder locally (the camera requires HTTPS or localhost):
+For local play, run the development server. It disables browser caching so
+changes to hand tracking and audio load together when you refresh.
 
 ```bash
-npx serve .
+pnpm dev
 # then open http://localhost:3000
 ```
 

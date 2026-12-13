@@ -27,6 +27,17 @@ let lastDraw = -Infinity,
   lastActive = new Set();
 let pauseTask = Promise.resolve();
 
+// Selection feedback is optional. A missing or failed preview must not
+// tear down a working camera, tracker and instrument.
+function previewSound(type) {
+  if (!running) return;
+  try {
+    audio.audition?.(type);
+  } catch (error) {
+    console.warn('Sound preview unavailable.', error);
+  }
+}
+
 for (const sound of SOUNDS) {
   const option = new Option(sound.name, sound.id);
   option.title = sound.description;
@@ -34,7 +45,7 @@ for (const sound of SOUNDS) {
 }
 soundSelect.addEventListener('change', () => {
   audio.setSound(soundSelect.value);
-  audio.audition('sound');
+  previewSound('sound');
 });
 const volume = document.getElementById('volume');
 const vibrance = document.getElementById('vibrance');
@@ -255,7 +266,7 @@ function updateInstrument() {
       audio.setGlyph(type, { x: 0.5, y: 0.5, level: 0, active: false });
   }
   lastActive = activeTypes;
-  if (picked.length) audio.audition(picked[0].type);
+  if (picked.length) previewSound(picked[0].type);
   const free = hands.hands
     .filter((hand) => !hand.pinching)
     .sort((a, b) => b.palm.x - a.palm.x);
@@ -274,7 +285,7 @@ function updateInstrument() {
       ? sound.label + ' · pull right onto the table'
       : sound.label + ' · open fingers to place'
     : aiming
-      ? aiming.label + ' · pinch thumb and index to grab'
+      ? sound.label + ' · pinch thumb and index to grab'
       : hands.hands.length
         ? `${hands.hands.length === 1 ? '1 hand' : '2 hands'} in view`
         : 'Show an open hand · move closer in even light';

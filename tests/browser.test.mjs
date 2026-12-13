@@ -1,12 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { resolve, extname, sep } from 'node:path';
+import { createAppServer } from '../scripts/serve.mjs';
 import { chromium, webkit } from 'playwright';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
 let browser, server, origin;
 const emptyDetector = `export const FilesetResolver = { forVisionTasks: async () => ({}) };
 export const HandLandmarker = { createFromOptions: async () => ({ detectForVideo() {
@@ -15,31 +12,7 @@ export const HandLandmarker = { createFromOptions: async () => ({ detectForVideo
 }, close() {} }) };`;
 
 before(async () => {
-  server = createServer(async (req, res) => {
-    const path = resolve(
-      root,
-      '.' + new URL(req.url, 'http://localhost').pathname,
-    );
-    if (
-      (path !== resolve(root) && !path.startsWith(root)) ||
-      path.includes(`${sep}.git${sep}`)
-    ) {
-      res.writeHead(403).end();
-      return;
-    }
-    try {
-      const file = path === resolve(root) ? resolve(root, 'index.html') : path;
-      res.setHeader(
-        'Content-Type',
-        { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[
-          extname(file)
-        ] ?? 'application/octet-stream',
-      );
-      res.end(await readFile(file));
-    } catch {
-      res.writeHead(404).end();
-    }
-  });
+  server = createAppServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({
@@ -845,6 +818,67 @@ test(
       assert.ok(metrics.preview > 0.02, JSON.stringify(metrics));
       assert.ok(metrics.bright > metrics.dark * 1.25, JSON.stringify(metrics));
       assert.ok(Math.abs(metrics.volume - 0.8) < 0.01);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+test(
+  'a missing sound preview cannot end a grab or close the camera',
+  { timeout: 15000 },
+  async () => {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    try {
+      await page.route('**/@mediapipe/**', (route) =>
+        route.fulfill({ contentType: 'text/javascript', body: emptyDetector }),
+      );
+      await page.goto(origin);
+      await page.evaluate(async () => {
+        const { RanaAudio } = await import('/src/audio.js');
+        // A previous cached audio engine had no preview method.
+        delete RanaAudio.prototype.audition;
+        const { Hands } = await import('/src/hands.js');
+        const hand = {
+          slot: 0,
+          roll: 0,
+          pinching: true,
+          openness: 1,
+          palm: { x: 0.2, y: 0.4 },
+          pinch: { x: 0.12, y: 0.29 },
+          landmarks: Array.from({ length: 21 }, () => ({ x: 0.2, y: 0.4 })),
+        };
+        window.moveHand = (x, pinching) => {
+          Hands.prototype.update = function () {
+            this.hands = [{ ...hand, pinching, pinch: { x, y: 0.29 } }];
+          };
+        };
+        window.moveHand(0.12, true);
+      });
+      await page.click('#start');
+      const checkStatus = async (text) => {
+        await page.waitForFunction(
+          (text) =>
+            !document.querySelector('#err').hidden ||
+            document.querySelector('#status').textContent.includes(text),
+          text,
+        );
+        assert.equal(await page.locator('#err').textContent(), '');
+        assert.match(await page.locator('#status').textContent(), /^ECHO · /);
+      };
+      await checkStatus('pull right');
+      await page.selectOption('#sound', 'glass');
+      await page.evaluate(() => window.moveHand(0.5, true));
+      await checkStatus('open fingers');
+      await page.evaluate(() => window.moveHand(0.5, false));
+      await checkStatus('pinch thumb');
+      assert.equal(
+        await page.locator('video').evaluate((v) => v.srcObject.active),
+        true,
+      );
+      assert.deepEqual(errors, []);
     } finally {
       await page.close();
     }
